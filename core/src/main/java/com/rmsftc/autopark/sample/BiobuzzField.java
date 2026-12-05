@@ -16,9 +16,14 @@ public final class BiobuzzField {
     private BiobuzzField() {
     }
 
-    /** The field perimeter: the 144x144 in BIOBUZZ field, 3 in wall margin. */
+    /** The field perimeter: the 144x144 in BIOBUZZ field */
+    public static FieldPerimeter perimeter(double buffer) {
+        return new FieldPerimeter(0.0, 0.0, 144.0, 144.0, buffer);
+    }
+
+    /** The field perimeter with a default margin of 3 inches */
     public static FieldPerimeter perimeter() {
-        return FieldPerimeter.BIOBUZZ;
+        return perimeter(3.0);
     }
 
     /** The static obstacles: two hive bases and four flowers. */

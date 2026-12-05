@@ -31,10 +31,4 @@ class FieldPerimeter(
 
     val width: Double get() = maxX - minX
     val height: Double get() = maxY - minY
-
-    companion object {
-        /** The BIOBUZZ field: 144x144 in, 3 in wall margin. */
-        @JvmField
-        val BIOBUZZ: FieldPerimeter = FieldPerimeter(144.0, 3.0)
-    }
 }
