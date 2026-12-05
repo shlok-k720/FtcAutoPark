@@ -16,5 +16,14 @@ public class RobotConfig {
     public void setBotLength(double length) {
         this.botLength.set(length);
     }
-    
+
+    /** Robot width in inches (default 18). */
+    public double getBotWidth() {
+        return botWidth.getValue();
+    }
+
+    /** Robot length in inches (default 18). */
+    public double getBotLength() {
+        return botLength.getValue();
+    }
 }

@@ -1,5 +1,6 @@
 package com.rmsftc.autopark.util;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -19,7 +20,8 @@ public class Waypoint {
     }
 
     public List<Double> asList() {
-        return List.of(x, y, heading);
+        // Arrays.asList, not List.of: this library targets Java 8.
+        return Arrays.asList(x, y, heading);
     }
 
     @Override
