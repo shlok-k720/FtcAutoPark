@@ -5,7 +5,7 @@ FIRST Tech Challenge library for automated leaving and parking, built for the BI
 ## Modules
 
 - **core** — pure JVM, Java 8. The algorithms, the field model, and the BIOBUZZ preset. No Android, no FTC SDK, no Pedro dependency: it runs in plain JUnit tests.
-- **ftc** — Android library. The Pedro Pathing wrapper: pose conversions, waypoint lists to Pedro paths, a follower wrapper, and the BIOBUZZ park/leave helpers. Depends on `core` and Pedro Pathing 3.0.2.
+- **ftc** — Android library. The Pedro Pathing wrapper: pose conversions, waypoint lists to Pedro paths, and the BIOBUZZ park/leave helpers. Depends on `core` and Pedro Pathing 3.0.2.
 
 ## Coordinates
 
@@ -41,24 +41,22 @@ Obstacles are raw JTS footprints — the algorithms inflate them by the robot's 
 ## Usage — ftc (Pedro)
 
 ```java
-// You own the Follower (built from your Localizer, Drivetrain, Algorithm);
-// the library only wraps it.
-ParkFollower parkFollower = new ParkFollower(follower);
-
-// One call: A* park path on the BIOBUZZ field, converted to a single
-// Pedro path, and followed. Then update() every loop until atEnd().
-BiobuzzPark.followPark(parkFollower, config, start, end);
+// A* park path on the BIOBUZZ field, as a single Pedro path. Follow it
+// with your own Follower (built from your Localizer, Drivetrain,
+// Algorithm); atParametricEnd() is the team's park completion check.
+Path path = BiobuzzPark.parkPath(config, start, end);
+follower.follow(path);
 // Or leave instead:
-BiobuzzPark.followLeave(parkFollower, config, start);
+Path leave = BiobuzzPark.leavePath(config, start);
+follower.follow(leave);
 
 // The pieces, if you want them separately:
 Pose pedroPose = PoseConversions.toPedro(waypoint);
 Waypoint waypoint = PoseConversions.toWaypoint(pedroPose);
 Path path = ParkPaths.toPedroPath(pathResult.getPath()); // one segment, tangent heading
-parkFollower.follow(pathResult);
 ```
 
-`ParkPaths.toPedroPath` mirrors the team's `Field.transitPath`: one path over a `CompoundCurve` of straight legs, so the follower decelerates once globally instead of braking at every corner, with tangent heading by default (pass your own `Interpolator` for anything else). `ParkFollower.atEnd()` is Pedro's `atParametricEnd()`, the team's park completion check. `BiobuzzPark` throws `NoRouteException` when there is no route (or nothing to leave).
+`ParkPaths.toPedroPath` mirrors the team's `Field.transitPath`: one path over a `CompoundCurve` of straight legs, so the follower decelerates once globally instead of braking at every corner, with tangent heading by default (pass your own `Interpolator` for anything else). `BiobuzzPark` throws `NoRouteException` when there is no route (or nothing to leave).
 
 ## What is ported from the 20373 codebase
 
@@ -67,7 +65,6 @@ parkFollower.follow(pathResult);
 - `LeaveZoneAlgorithm` — `LeaveZone` (clamp the centre into the clear region; heading preserved).
 - `BiobuzzField` — `FieldCoordinates` hive bases and flowers, and `Field`'s inflation rule.
 - `ParkPaths` — `Field.transitPath` (single `CompoundCurve` path, tangent heading).
-- `ParkFollower.atEnd()` — the team's park completion check (`atParametricEnd()`).
 
 The A* grid and the Dijkstra lattice assume the 144 in field; threading a field size through `ParkAlgorithm` is a future step, not in 0.1.0. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
 
