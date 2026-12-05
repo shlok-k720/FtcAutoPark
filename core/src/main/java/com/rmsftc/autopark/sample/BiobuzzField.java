@@ -18,23 +18,20 @@ import com.rmsftc.autopark.util.Obstacle;
  * sit flush against the walls, so the north and east flowers moved with
  * the boundary (their far edge is 141.5, their near edge 136.6 — the
  * 4.9 in depth from {@code FieldCoordinates} is unchanged); the west
- * and south flowers are unchanged. The hives do NOT touch a wall, so
- * they keep their {@code FieldCoordinates} values (west 45–51, east
- * 93–99, y 50–94) — but that leaves an open question: in the 144 frame
- * the hives are both 45–51 in from their side wall AND 24 in from the
- * centre (72 ± 24), and in the 141.5 frame those two rules diverge by
- * 1.25 in (wall-based east hive would be 90.5–96.5, centre-based
- * 91.75–97.75). The hive midpoint (72) and the field centre (70.75)
- * differ by the same 1.25 in. Shlok to decide which rule the hives
- * follow; until then the values below are the team's own numbers.
+ * and south flowers are unchanged. The hives are centred on the field
+ * centre (70.75 ± 24 in: west 43.75–49.75, east 91.75–97.75, y 50–94),
+ * per Shlok — in the 144 frame the wall-based and centre-based rules
+ * agreed, in the 141.5 frame they diverge by 1.25 in and the centre
+ * rule wins.
  *
  * <p>The park algorithms ({@code AStarParkAlgorithm},
  * {@code DijkstraParkAlgorithm}) still assume the 144 in field (A* grid
  * 6 in / 24 cells per side, Dijkstra lattice 18/72/126), so a park leg
- * can plan up to 2.5 in outside the real 141.5 boundary. Until that
- * grid is fixed, the {@link #walls()} obstacles are what keep a follow
- * route in-field — pass {@link #allObstacles(boolean)} rather than
- * {@link #obstacles()} when the route must stay inside the field.
+ * can plan up to 2.5 in outside the real 141.5 boundary. The follow
+ * planners correct that with a field clamp (see {@code FieldClamp}):
+ * every route waypoint is clamped inside [margin, 141.5 − margin],
+ * margin = half the robot's largest side. The perimeter is a bounds,
+ * not an obstacle — there is no wall obstacle, and none is needed.
  */
 public final class BiobuzzField {
 
@@ -66,9 +63,9 @@ public final class BiobuzzField {
     /** The static obstacles: two hive bases and four flowers. */
     public static Obstacle[] obstacles() {
         return new Obstacle[] {
-            // Hive bases.
-            Obstacle.rect(45.0, 50.0, 51.0, 94.0),   // west hive base
-            Obstacle.rect(93.0, 50.0, 99.0, 94.0),   // east hive base
+            // Hive bases, centred on the field centre (70.75 ± 24 in).
+            Obstacle.rect(43.75, 50.0, 49.75, 94.0),   // west hive base
+            Obstacle.rect(91.75, 50.0, 97.75, 94.0),   // east hive base
             // Flowers, flush against the perimeter walls.
             Obstacle.rect(0.0, 45.0, 4.9, 51.0),       // west flower
             Obstacle.rect(45.0, 136.6, 51.0, FIELD_SIZE_INCHES), // north flower
@@ -77,40 +74,29 @@ public final class BiobuzzField {
         };
     }
 
-    /** The four perimeter walls, as 1 in thick rects just inside the
-     * boundary. The park algorithms inflate obstacles by the robot's
-     * half-diagonal plus clearance (about 14 in), so a wall obstacle
-     * keeps the robot's centre roughly 14 in from the wall — starts and
-     * targets closer than that to a wall cannot be routed while the
-     * walls are passed, and are reported unvisited. */
-    public static Obstacle[] walls() {
-        double s = FIELD_SIZE_INCHES;
-        return new Obstacle[] {
-            Obstacle.rect(0.0, 0.0, 1.0, s),       // west wall
-            Obstacle.rect(s - 1.0, 0.0, s, s),     // east wall
-            Obstacle.rect(0.0, 0.0, s, 1.0),       // south wall
-            Obstacle.rect(0.0, s - 1.0, s, s),     // north wall
-        };
-    }
-
     /** The alliance midline: a 1 in wide rect centred on x = 70.75,
-     * running the full height of the field. */
+     * running the full height of the field. It is still a plain
+     * obstacle, so the planners inflate it like any other — a dead band
+     * of roughly ±14 in around x = 70.75 in auto. Open question whether
+     * the midline should become a bounds like the walls (a clamp to the
+     * start's side instead of an inflated obstacle). */
     public static Obstacle midline() {
         return Obstacle.rect(MIDLINE_X_INCHES - 0.5, 0.0,
                 MIDLINE_X_INCHES + 0.5, FIELD_SIZE_INCHES);
     }
 
-    /** Everything a follow route has to avoid: hives, flowers, walls,
-     * and — in autonomous only — the midline. In teleop the robot may
-     * cross to the other side, so the midline is left out. One call,
-     * correct by default. */
+    /** Everything a follow route has to avoid: hives, flowers, and —
+     * in autonomous only — the midline. The perimeter is NOT in here:
+     * the field is a bounds, not an obstacle — the follow planners clamp
+     * the route inside it (see {@code FieldClamp}) instead of inflating
+     * a wall obstacle, which used to block every start and target within
+     * ~14 in of a wall. In teleop the robot may cross to the other side,
+     * so the midline is left out. One call, correct by default. */
     public static Obstacle[] allObstacles(boolean autonomous) {
         Obstacle[] base = obstacles();
-        Obstacle[] wall = walls();
         int extra = autonomous ? 1 : 0;
-        Obstacle[] all = new Obstacle[base.length + wall.length + extra];
+        Obstacle[] all = new Obstacle[base.length + extra];
         System.arraycopy(base, 0, all, 0, base.length);
-        System.arraycopy(wall, 0, all, base.length, wall.length);
         if (autonomous) {
             all[all.length - 1] = midline();
         }

@@ -1,5 +1,6 @@
 package com.rmsftc.autopark.follow;
 
+import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.RobotConfig;
 import com.rmsftc.autopark.util.Waypoint;
@@ -59,6 +60,12 @@ import java.util.List;
  *       the fallback is the unsmoothed fit of the first route, exactly as in
  *       Weaver's last line.
  * </ul>
+ *
+ * <p>The field perimeter is a bounds, not an obstacle: the control
+ * points and the sampled waypoints are clamped into [margin, 141.5 −
+ * margin] (see {@code FieldClamp}), margin = half the robot's largest
+ * side — as close as its centre can physically get to a wall. A target
+ * within the margin is visited at its clamped point.
  *
  * <p>Java 8, no {@code java.time}, no {@code List.of}. Core imports no Pedro
  * or FTC SDK types. The ftc converter is {@code FollowPedroPath}.
@@ -206,8 +213,9 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
         // routed at all: a leg is feasible when it is directly clear or a
         // visibility-graph detour exists. An un-routable leg means the
         // target sits across a barrier with no way around (the midline,
-        // a wall) — report it unvisited instead of returning a chain
-        // that crosses the barrier (routeCurve's fallback would).
+        // which spans the full height) — report it unvisited instead of
+        // returning a chain that crosses the barrier (routeCurve's
+        // fallback would).
         for (int i = 1; i < keypoints.size(); i++) {
             Coordinate from = keypoints.get(i - 1);
             Coordinate to = keypoints.get(i);
@@ -257,8 +265,29 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
             }
         }
 
-        // 6. Sample the chain into waypoints with tangent headings.
+        // 5c. The perimeter is a bounds, not an obstacle: clamp the
+        // control points into [margin, 141.5 − margin] (see FieldClamp).
+        // A Bézier curve is a convex combination of its control points,
+        // so a chain whose control points are all inside the box stays
+        // inside it — the driven curve respects the margin everywhere.
+        double margin = FieldClamp.marginFor(config);
+        List<Coordinate> clampedControlPoints = new ArrayList<>(controlPoints.size());
+        for (Coordinate point : controlPoints) {
+            clampedControlPoints.add(FieldClamp.clamp(
+                    point, BiobuzzField.FIELD_SIZE_INCHES, margin));
+        }
+        controlPoints = clampedControlPoints;
+
+        // 6. Sample the chain into waypoints with tangent headings, and
+        // clamp the samples too — belt and braces on top of the clamped
+        // control points.
         List<Waypoint> path = sampleChain(controlPoints);
+        List<Waypoint> clampedPath = new ArrayList<>(path.size());
+        for (Waypoint waypoint : path) {
+            clampedPath.add(FieldClamp.clamp(
+                    waypoint, BiobuzzField.FIELD_SIZE_INCHES, margin));
+        }
+        path = clampedPath;
         List<Waypoint> controlPointWaypoints = new ArrayList<>();
         for (Coordinate c : controlPoints) {
             controlPointWaypoints.add(new Waypoint(c.x, c.y, Double.NaN));
@@ -617,6 +646,19 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
             double heading = bearing(start, end);
             nodes.addAll(sampleBoundary(polygon, heading, halfWidth, halfHeight,
                     clearance, extra));
+        }
+        // The visibility graph must stay in-field: without this, a detour
+        // around the end of a full-height barrier (the midline) leaves
+        // the field, and the final field clamp would pull it back across
+        // the barrier. Clamp the boundary samples into
+        // [margin, 141.5 − margin]; the start/end keypoints are clamped
+        // later, with the finished chain (step 5c). A clamped sample
+        // that lands inside an obstacle's clearance is simply unusable
+        // — its edges fail the clearance check — so this cannot invent
+        // a route through an obstacle.
+        double margin = Math.max(halfWidth, halfHeight);
+        for (int i = 2; i < nodes.size(); i++) {
+            nodes.set(i, FieldClamp.clamp(nodes.get(i), BiobuzzField.FIELD_SIZE_INCHES, margin));
         }
         List<Integer> route = shortestPath(0, 1, nodes, polygons, halfWidth, halfHeight,
                 clearance, extra, reliefs);

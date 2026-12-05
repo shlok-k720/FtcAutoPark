@@ -2,6 +2,7 @@ package com.rmsftc.autopark.follow;
 
 import com.rmsftc.autopark.algorithms.AStarParkAlgorithm;
 import com.rmsftc.autopark.algorithms.ParkAlgorithm;
+import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.RobotConfig;
 import com.rmsftc.autopark.util.Waypoint;
@@ -35,6 +36,12 @@ import java.util.List;
  * {@link FollowResult#getUnvisitedTargets()} and the planner continues
  * with the rest. A target already under the robot (within
  * {@link #ALREADY_THERE_INCHES}) counts as visited with no movement.
+ *
+ * <p>The field perimeter is a bounds, not an obstacle: the finished
+ * route is clamped into [margin, 141.5 − margin] (see {@code
+ * FieldClamp}), margin = half the robot's largest side — as close as
+ * its centre can physically get to a wall. A target within the margin
+ * is visited at its clamped point.
  */
 public final class TargetRoutePlanner implements FollowAlgorithm {
 
@@ -115,7 +122,14 @@ public final class TargetRoutePlanner implements FollowAlgorithm {
             visited.add(next);
             current = next;
         }
-        return new FollowResult(route, visited, unvisited);
+        // The perimeter is a bounds, not an obstacle: clamp the finished
+        // route inside [margin, 141.5 − margin] (see FieldClamp).
+        double margin = FieldClamp.marginFor(config);
+        List<Waypoint> clamped = new ArrayList<>(route.size());
+        for (Waypoint waypoint : route) {
+            clamped.add(FieldClamp.clamp(waypoint, BiobuzzField.FIELD_SIZE_INCHES, margin));
+        }
+        return new FollowResult(clamped, visited, unvisited);
     }
 
     /** Greedy nearest neighbour by JTS straight-line distance. */

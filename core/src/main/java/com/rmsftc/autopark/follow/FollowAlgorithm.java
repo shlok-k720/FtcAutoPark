@@ -14,9 +14,12 @@ import java.util.List;
  * <p>Contract — every implementation must hold it:
  * <ul>
  *   <li>The route goes through every reachable target, in visit order,
- *   and never through an obstacle. Walls and the alliance midline are
- *   just more {@link Obstacle}s (see {@code BiobuzzField}); pass them
- *   and the route stays on your side of the field.</li>
+ *   and never through an obstacle. The alliance midline is just another
+ *   {@link Obstacle} (see {@code BiobuzzField}); pass it in autonomous
+ *   and the route stays on your side of the field. The perimeter is a
+ *   bounds, not an obstacle: the route is clamped inside [margin,
+ *   141.5 − margin], margin = half the robot's largest side, so it
+ *   stays in-field with no wall obstacle at all.</li>
  *   <li>A target no route can reach is reported in
  *   {@link FollowResult#getUnvisitedTargets()}, never silently dropped
  *   and never fatal to the rest of the route.</li>

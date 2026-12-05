@@ -83,7 +83,8 @@ import java.util.Set;
  *   robot-footprint margin, so a noisy detection cannot send the robot
  *   into a wall. The {@code Obstacle[]} overload additionally drops
  *   balls estimated inside an obstacle (grown by 1.0 in) or across one
- *   from the robot — hive bases, walls, and the midline in auto.</li>
+ *   from the robot — hive bases and the midline in auto. (The perimeter
+ *   is guarded by the 9 in field clamp, not by an obstacle.)</li>
  *   <li><b>Hygiene.</b> NaN detector fields are rejected up front; null
  *   inputs and empty results return an empty {@link PathResult} instead of
  *   throwing or returning null (the redesign returned null — the library
