@@ -1,6 +1,7 @@
 package com.rmsftc.autopark.leave.algorithms;
 
 import com.rmsftc.autopark.leave.FieldPerimeter;
+import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.RobotConfig;
 import com.rmsftc.autopark.util.Waypoint;
 
@@ -28,7 +29,7 @@ class LeaveZoneAlgorithmTest {
         LeaveZoneAlgorithm leave = new LeaveZoneAlgorithm();
         Waypoint start = new Waypoint(5.0, 72.0, 0.3);
 
-        List<Waypoint> path = leave.calculatePathToLeave(config, start, FieldPerimeter.BIOBUZZ).getPath();
+        List<Waypoint> path = leave.calculatePathToLeave(config, start, BiobuzzField.perimeter()).getPath();
 
         assertEquals(2, path.size());
         // Clear region starts at half width (8.5) + buffer (3.0) = 11.5 in from the wall.
@@ -43,7 +44,7 @@ class LeaveZoneAlgorithmTest {
         LeaveZoneAlgorithm leave = new LeaveZoneAlgorithm();
         Waypoint start = new Waypoint(72.0, 72.0, 0.0);
 
-        List<Waypoint> path = leave.calculatePathToLeave(config, start, FieldPerimeter.BIOBUZZ).getPath();
+        List<Waypoint> path = leave.calculatePathToLeave(config, start, BiobuzzField.perimeter()).getPath();
 
         assertEquals(1, path.size());
         assertEquals(start.x, path.get(0).x, 1e-9);
@@ -56,7 +57,7 @@ class LeaveZoneAlgorithmTest {
         LeaveZoneAlgorithm leave = new LeaveZoneAlgorithm();
         Waypoint start = new Waypoint(5.0, 5.0, 0.0);
 
-        List<Waypoint> path = leave.calculatePathToLeave(config, start, FieldPerimeter.BIOBUZZ).getPath();
+        List<Waypoint> path = leave.calculatePathToLeave(config, start, BiobuzzField.perimeter()).getPath();
 
         assertEquals(2, path.size());
         assertEquals(11.5, path.get(1).x, 1e-9);
@@ -81,7 +82,7 @@ class LeaveZoneAlgorithmTest {
     void distanceAndTouching() {
         RobotConfig config = robot17();
         LeaveZoneAlgorithm leave = new LeaveZoneAlgorithm();
-        FieldPerimeter perimeter = FieldPerimeter.BIOBUZZ;
+        FieldPerimeter perimeter = BiobuzzField.perimeter();
 
         // Footprint edge 3.5 in past the west wall: touching, distance -3.5.
         assertTrue(leave.isTouchingWall(config, new Waypoint(5.0, 72.0, 0.0), perimeter));

@@ -33,7 +33,7 @@ for (Waypoint w : astar.getPath()) {
 
 // Leave: shortest move off the wall (3 points when the robot does not park).
 PathResult leave = new LeaveZoneAlgorithm()
-        .calculatePathToLeave(config, start, FieldPerimeter.BIOBUZZ);
+        .calculatePathToLeave(config, start, BiobuzzField.perimeter());
 ```
 
 Obstacles are raw JTS footprints — the algorithms inflate them by the robot's half-diagonal plus 1.0 in of clearance themselves, the same inflation the 20373 `Field` builds. `BiobuzzField` is the season preset: the two hive bases and the four flowers on the 144x144 in field. `FieldPerimeter` carries the field bounds plus a customizable wall buffer (BIOBUZZ defaults to 3.0 in).

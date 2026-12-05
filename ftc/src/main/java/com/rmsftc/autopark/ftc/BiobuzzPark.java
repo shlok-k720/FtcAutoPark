@@ -40,7 +40,7 @@ public final class BiobuzzPark {
     /** Leave path from the start pose on the BIOBUZZ field (144x144, 3 in margin). */
     public static Path leavePath(RobotConfig config, Waypoint start) {
         PathResult result = new LeaveZoneAlgorithm()
-                .calculatePathToLeave(config, start, FieldPerimeter.BIOBUZZ);
+                .calculatePathToLeave(config, start, BiobuzzField.perimeter());
         if (result.getPath().size() < 2) {
             throw new NoRouteException(
                     "Robot is already clear of the walls at " + start + "; nothing to leave");
