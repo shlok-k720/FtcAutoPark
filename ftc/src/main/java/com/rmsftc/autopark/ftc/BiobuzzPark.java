@@ -15,7 +15,8 @@ import com.pedropathing.paths.Path;
  * BIOBUZZ helpers: park and leave on the season field, straight to a Pedro
  * path. The field preset (hive bases, flowers, 144x144 perimeter) comes
  * from {@link BiobuzzField}; the algorithms are the core samples — A* by
- * default, Dijkstra on request.
+ * default, Dijkstra on request. Follow the returned path with your own
+ * Follower; this class only builds paths.
  */
 public final class BiobuzzPark {
 
@@ -46,16 +47,5 @@ public final class BiobuzzPark {
                     "Robot is already clear of the walls at " + start + "; nothing to leave");
         }
         return ParkPaths.toPedroPath(result.getPath());
-    }
-
-    /** Builds the A* park path and follows it with the given follower. */
-    public static void followPark(ParkFollower parkFollower, RobotConfig config,
-                                  Waypoint start, Waypoint end) {
-        parkFollower.followPath(parkPath(config, start, end));
-    }
-
-    /** Builds the leave path and follows it with the given follower. */
-    public static void followLeave(ParkFollower parkFollower, RobotConfig config, Waypoint start) {
-        parkFollower.followPath(leavePath(config, start));
     }
 }
