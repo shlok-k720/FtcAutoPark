@@ -87,9 +87,9 @@ class WeaverRoutePlannerTest {
         double maxDeviation = 0.0;
         for (Waypoint waypoint : path) {
             maxDeviation = Math.max(maxDeviation, Math.abs(waypoint.y - 72.0));
-            // No sampled point inside the west hive (45-51, 50-94), with a
-            // 1 in margin.
-            boolean insideHive = waypoint.x > 44.0 && waypoint.x < 52.0
+            // No sampled point inside the west hive (43.75-49.75,
+            // 50-94), with a 1 in margin.
+            boolean insideHive = waypoint.x > 42.75 && waypoint.x < 50.75
                     && waypoint.y > 49.0 && waypoint.y < 95.0;
             assertTrue(!insideHive, "path enters the hive at " + waypoint.x + "," + waypoint.y);
         }
@@ -168,9 +168,9 @@ class WeaverRoutePlannerTest {
 
     @Test
     void midlineBlocksCrossFieldRouteInAuto() {
-        // In autonomous the midline (x = 70.75) is an obstacle, and the
-        // walls close off the way around its ends: no leg can be routed
-        // from the west side to the east side, so the target is reported
+        // In autonomous the midline (x = 70.75) is an obstacle spanning
+        // the full height of the field: no leg can be routed from the
+        // west side to the east side, so the target is reported
         // unvisited instead of the chain crossing the midline.
         Waypoint start = at(24, 72);
         Waypoint east = at(120, 72);
@@ -185,8 +185,9 @@ class WeaverRoutePlannerTest {
 
     @Test
     void crossFieldRouteAllowedInTeleop() {
-        // Without the midline obstacle the same route is allowed — but
-        // the walls still keep it inside the 141.5x141.5 field.
+        // Without the midline obstacle the same route is allowed — and
+        // the field clamp (not a wall obstacle) keeps it inside the
+        // 141.5x141.5 field.
         Waypoint start = at(24, 72);
         Waypoint east = at(120, 72);
 
@@ -212,10 +213,11 @@ class WeaverRoutePlannerTest {
     @Test
     void nearWallStartIsTolerated() {
         // The start (8, 72) sits 8 in from the west wall, inside the
-        // wall's clearance band — but the route only has to clear what
-        // the start itself already clears (endpoint relief), so the
-        // route out is still drivable. A near-wall TARGET is different:
-        // see TargetRoutePlannerTest.nearWallTargetReportedUnvisitedWithWalls.
+        // 9 in margin — the route's first waypoint is clamped to
+        // (9, 72) — but the route out is still drivable: the clearance
+        // checks only have to clear what the start itself already
+        // clears (endpoint relief). A near-wall TARGET is different:
+        // see nearWallTargetVisitedAtClampedPoint below.
         Waypoint start = at(8, 72);
         Waypoint east = at(120, 72);
 
@@ -224,8 +226,47 @@ class WeaverRoutePlannerTest {
 
         assertTrue(result.getUnvisitedTargets().isEmpty());
         List<Waypoint> path = result.getPath();
+        assertEquals(9.0, path.get(0).x, DELTA);
+        assertEquals(72.0, path.get(0).y, DELTA);
         Waypoint end = path.get(path.size() - 1);
         assertEquals(120.0, end.x, DELTA);
         assertEquals(72.0, end.y, DELTA);
+    }
+
+    @Test
+    void nearWallTargetVisitedAtClampedPoint() {
+        // (8, 100) is 8 in from the west wall — inside the 9 in margin
+        // for the default 18x18 config — so it is visited at its clamped
+        // point (9, 100): the perimeter is a bounds, not an obstacle.
+        // No walls are passed at all here, only the hives. ((8, 60)
+        // would look equivalent but sits inside the west flower's
+        // inflated keep-out, so no route can reach it.)
+        Waypoint start = at(24, 72);
+        Waypoint nearWall = at(8, 100);
+
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
+                Collections.singletonList(nearWall), BiobuzzField.obstacles());
+
+        assertTrue(result.getUnvisitedTargets().isEmpty());
+        assertEquals(Collections.singletonList("8.0,100.0"),
+                coordinatesOf(result.getVisitedTargets()));
+        List<Waypoint> path = result.getPath();
+        Waypoint end = path.get(path.size() - 1);
+        assertEquals(9.0, end.x, DELTA);
+        assertEquals(100.0, end.y, DELTA);
+        // The whole route — sampled waypoints and control points — stays
+        // inside [9, 132.5].
+        for (Waypoint waypoint : path) {
+            assertTrue(waypoint.x >= 9.0 && waypoint.x <= 132.5,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+            assertTrue(waypoint.y >= 9.0 && waypoint.y <= 132.5,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+        }
+        for (Waypoint control : result.getControlPoints()) {
+            assertTrue(control.x >= 9.0 && control.x <= 132.5,
+                    "control point outside the clamp: " + control.x + "," + control.y);
+            assertTrue(control.y >= 9.0 && control.y <= 132.5,
+                    "control point outside the clamp: " + control.x + "," + control.y);
+        }
     }
 }

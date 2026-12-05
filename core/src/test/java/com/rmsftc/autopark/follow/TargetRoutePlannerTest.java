@@ -152,10 +152,10 @@ class TargetRoutePlannerTest {
 
     @Test
     void midlineBlocksCrossFieldRouteInAuto() {
-        // In autonomous the midline (x = 70.75) is an obstacle, and the
-        // walls close off the way around its ends: there is no route
-        // from the west side to the east side, so the target is reported
-        // unvisited instead of a route crossing the midline.
+        // In autonomous the midline (x = 70.75) is an obstacle spanning
+        // the full height of the field: there is no route from the west
+        // side to the east side, so the target is reported unvisited
+        // instead of a route crossing the midline.
         RobotConfig config = robot17();
         Waypoint start = new Waypoint(24.0, 72.0, 0.0);
         Waypoint east = new Waypoint(120.0, 72.0, 0.0);
@@ -171,8 +171,9 @@ class TargetRoutePlannerTest {
 
     @Test
     void crossFieldRouteAllowedInTeleop() {
-        // Without the midline obstacle the same route is allowed — but
-        // the walls still keep it inside the 141.5x141.5 field.
+        // Without the midline obstacle the same route is allowed — and
+        // the field clamp (not a wall obstacle) keeps it inside the
+        // 141.5x141.5 field.
         RobotConfig config = robot17();
         Waypoint start = new Waypoint(24.0, 72.0, 0.0);
         Waypoint east = new Waypoint(120.0, 72.0, 0.0);
@@ -197,10 +198,11 @@ class TargetRoutePlannerTest {
     }
 
     @Test
-    void nearWallTargetReportedUnvisitedWithWalls() {
-        // (8, 72) is 8 in from the west wall — inside the ~14 in band
-        // the inflated wall obstacle blocks — so no leg can reach it,
-        // while the in-field target is still visited.
+    void nearWallTargetVisitedAtClampedPoint() {
+        // (8, 72) is 8 in from the west wall — inside the 8.5 in margin
+        // for the 17x17 robot — so it is visited at its clamped point
+        // (8.5, 72): the perimeter is a bounds, not an obstacle, and
+        // the clamp puts the centre as close to the wall as it can go.
         RobotConfig config = robot17();
         Waypoint start = new Waypoint(24.0, 72.0, 0.0);
         Waypoint nearWall = new Waypoint(8.0, 72.0, 0.0);
@@ -208,12 +210,50 @@ class TargetRoutePlannerTest {
 
         FollowResult result = new TargetRoutePlanner().follow(
                 config, start, Arrays.asList(nearWall, reachable),
-                BiobuzzField.allObstacles(false));
+                BiobuzzField.obstacles());
 
-        assertEquals(1, result.getUnvisitedTargets().size());
-        assertEquals(8.0, result.getUnvisitedTargets().get(0).x, 1e-9);
+        assertTrue(result.getUnvisitedTargets().isEmpty());
         List<Waypoint> path = result.getPath();
         assertTrue(!path.isEmpty());
         assertEquals(120.0, path.get(path.size() - 1).x, 1e-9);
+        // The near-wall target was visited at its clamped point, and the
+        // whole route stays inside [8.5, 133.0].
+        assertTrue(indexOf(path, 8.5, 72.0) >= 0);
+        for (Waypoint waypoint : path) {
+            assertTrue(waypoint.x >= 8.5 && waypoint.x <= 133.0,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+            assertTrue(waypoint.y >= 8.5 && waypoint.y <= 133.0,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+        }
+    }
+
+    @Test
+    void nearWallTargetsVisitedWithinDefaultMargin() {
+        // Default 18x18 config: margin 9.0 in. (9, 104) sits exactly on
+        // the margin; (8, 100) is inside it and is visited at (9, 100).
+        // (8, 60) would look equivalent but is not: it sits inside the
+        // west flower's inflated keep-out, so no park leg can reach it
+        // at all — the clamp cannot fix a leg that never gets planned.
+        // The whole route stays inside [9, 132.5].
+        RobotConfig config = new RobotConfig();
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        List<Waypoint> targets = Arrays.asList(
+                new Waypoint(9.0, 104.0, 0.0),
+                new Waypoint(8.0, 100.0, 0.0));
+
+        FollowResult result = new TargetRoutePlanner().follow(
+                config, start, targets, BiobuzzField.obstacles());
+
+        assertTrue(result.getUnvisitedTargets().isEmpty());
+        List<Waypoint> path = result.getPath();
+        assertTrue(!path.isEmpty());
+        assertTrue(indexOf(path, 9.0, 100.0) >= 0);
+        assertTrue(indexOf(path, 9.0, 104.0) >= 0);
+        for (Waypoint waypoint : path) {
+            assertTrue(waypoint.x >= 9.0 && waypoint.x <= 132.5,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+            assertTrue(waypoint.y >= 9.0 && waypoint.y <= 132.5,
+                    "waypoint outside the clamp: " + waypoint.x + "," + waypoint.y);
+        }
     }
 }

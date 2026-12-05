@@ -412,8 +412,8 @@ class IntakeBallPathTest {
     void ballRestingAgainstWallIsKept() {
         // Robot at (20, 72) facing west; ty 20.35 deg puts the ball at
         // ~(2.4, 72) — resting against the west wall (centre 1.4 in from
-        // the wall face, the ball radius). The 1.0 in obstacle margin
-        // must NOT drop it: the grown wall reaches only x = 2.0.
+        // the wall face, the ball radius). The wall is not an obstacle
+        // at all — the perimeter is a bounds — so nothing drops it.
         Waypoint robot = new Waypoint(20, 72, Math.PI);
         List<BallDetection> detections =
                 Collections.singletonList(detection(90, 40, 0, 20.35));
@@ -421,7 +421,7 @@ class IntakeBallPathTest {
         PathResult result = IntakeBallPath.generateIntakePath(robot, detections,
                 intakeMount(), 1, tunables(), BiobuzzField.allObstacles(false));
         assertFalse(result.getPath().isEmpty());
-        // The route is kept; the 9 in field clamp (not the filter) stops
+        // The route is kept; the 9 in field clamp (not a filter) stops
         // the robot centre at x = 9.
         List<Waypoint> waypoints = result.getPath();
         assertEquals(9.0, waypoints.get(waypoints.size() - 1).x, EPS);
