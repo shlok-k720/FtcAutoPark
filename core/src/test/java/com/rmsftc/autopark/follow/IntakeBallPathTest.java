@@ -2,6 +2,7 @@ package com.rmsftc.autopark.follow;
 
 import com.rmsftc.autopark.follow.IntakeBallPath.CameraMount;
 import com.rmsftc.autopark.follow.IntakeBallPath.Tunables;
+import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.Waypoint;
 
@@ -355,10 +356,75 @@ class IntakeBallPathTest {
                 Collections.singletonList(detection(90, 40, 0, 0)),
                 intakeMount(), 1, tunables());
         assertFalse(result.getPath().isEmpty());
-        // Ball projects to x = 146.6, outside the 144 in field; the waypoint
-        // is clamped to 144 - 9 = 135 in.
+        // Ball projects to x = 146.6, outside the 141.5 in field; the waypoint
+        // is clamped to 141.5 - 9 = 132.5 in.
         List<Waypoint> waypoints = result.getPath();
-        assertEquals(135.0, waypoints.get(waypoints.size() - 1).x, EPS);
+        assertEquals(132.5, waypoints.get(waypoints.size() - 1).x, EPS);
+        assertEquals(72.0, waypoints.get(waypoints.size() - 1).y, EPS);
+    }
+
+    @Test
+    void ballInsideHiveIsDroppedByObstacleFilter() {
+        // Robot at (24, 72) facing east; ty 24.15 deg puts the ball at
+        // ~(48, 72) — inside the west hive base (45-51, 50-94).
+        Waypoint robot = new Waypoint(24, 72, 0);
+        List<BallDetection> detections =
+                Collections.singletonList(detection(90, 40, 0, 24.15));
+
+        // With the hive as an obstacle the ball never makes the route.
+        PathResult blocked = IntakeBallPath.generateIntakePath(robot, detections,
+                intakeMount(), 1, tunables(), BiobuzzField.obstacles());
+        assertTrue(blocked.getPath().isEmpty());
+
+        // Without obstacles the same detection routes to the ball.
+        PathResult open = IntakeBallPath.generateIntakePath(robot, detections,
+                intakeMount(), 1, tunables());
+        assertFalse(open.getPath().isEmpty());
+        List<Waypoint> waypoints = open.getPath();
+        assertEquals(48.0, waypoints.get(waypoints.size() - 1).x, 0.5);
+        assertEquals(72.0, waypoints.get(waypoints.size() - 1).y, 0.5);
+    }
+
+    @Test
+    void ballAcrossMidlineIsDroppedInAuto() {
+        // Robot at (60, 72) facing east; ty 22.05 deg puts the ball at
+        // ~(80, 72) — across the midline (x = 70.75) from the robot.
+        Waypoint robot = new Waypoint(60, 72, 0);
+        List<BallDetection> detections =
+                Collections.singletonList(detection(90, 40, 0, 22.05));
+
+        // In autonomous the midline is an obstacle: the straight line to
+        // the ball crosses it, so the ball is dropped.
+        PathResult auto = IntakeBallPath.generateIntakePath(robot, detections,
+                intakeMount(), 1, tunables(), BiobuzzField.allObstacles(true));
+        assertTrue(auto.getPath().isEmpty());
+
+        // Without obstacles the same detection routes to the ball.
+        PathResult open = IntakeBallPath.generateIntakePath(robot, detections,
+                intakeMount(), 1, tunables());
+        assertFalse(open.getPath().isEmpty());
+        List<Waypoint> waypoints = open.getPath();
+        assertEquals(80.0, waypoints.get(waypoints.size() - 1).x, 0.5);
+        assertEquals(72.0, waypoints.get(waypoints.size() - 1).y, 0.5);
+    }
+
+    @Test
+    void ballRestingAgainstWallIsKept() {
+        // Robot at (20, 72) facing west; ty 20.35 deg puts the ball at
+        // ~(2.4, 72) — resting against the west wall (centre 1.4 in from
+        // the wall face, the ball radius). The 1.0 in obstacle margin
+        // must NOT drop it: the grown wall reaches only x = 2.0.
+        Waypoint robot = new Waypoint(20, 72, Math.PI);
+        List<BallDetection> detections =
+                Collections.singletonList(detection(90, 40, 0, 20.35));
+
+        PathResult result = IntakeBallPath.generateIntakePath(robot, detections,
+                intakeMount(), 1, tunables(), BiobuzzField.allObstacles(false));
+        assertFalse(result.getPath().isEmpty());
+        // The route is kept; the 9 in field clamp (not the filter) stops
+        // the robot centre at x = 9.
+        List<Waypoint> waypoints = result.getPath();
+        assertEquals(9.0, waypoints.get(waypoints.size() - 1).x, EPS);
         assertEquals(72.0, waypoints.get(waypoints.size() - 1).y, EPS);
     }
 

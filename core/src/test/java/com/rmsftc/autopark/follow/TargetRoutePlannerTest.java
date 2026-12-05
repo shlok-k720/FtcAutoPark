@@ -52,7 +52,7 @@ class TargetRoutePlannerTest {
                 new Waypoint(120.0, 72.0, 0.0),
                 new Waypoint(72.0, 72.0, 0.0));
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
+        FollowResult result = new TargetRoutePlanner().follow(
                 config, start, targets, BiobuzzField.obstacles());
 
         assertTrue(result.getUnvisitedTargets().isEmpty());
@@ -69,7 +69,7 @@ class TargetRoutePlannerTest {
                 new Waypoint(72.0, 72.0, 0.0),
                 new Waypoint(120.0, 72.0, 0.0));
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
+        FollowResult result = new TargetRoutePlanner().follow(
                 config, start, targets, BiobuzzField.obstacles());
 
         assertTrue(result.getUnvisitedTargets().isEmpty());
@@ -90,7 +90,7 @@ class TargetRoutePlannerTest {
         Waypoint blocked = new Waypoint(48.0, 72.0, 0.0);
         Waypoint reachable = new Waypoint(120.0, 72.0, 0.0);
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
+        FollowResult result = new TargetRoutePlanner().follow(
                 config, start, Arrays.asList(blocked, reachable), BiobuzzField.obstacles());
 
         assertEquals(1, result.getUnvisitedTargets().size());
@@ -108,7 +108,7 @@ class TargetRoutePlannerTest {
         RobotConfig config = robot17();
         Waypoint start = new Waypoint(24.0, 72.0, 0.0);
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
+        FollowResult result = new TargetRoutePlanner().follow(
                 config, start, Collections.emptyList(), BiobuzzField.obstacles());
 
         assertTrue(result.getPath().isEmpty());
@@ -123,8 +123,8 @@ class TargetRoutePlannerTest {
                 new Waypoint(72.0, 72.0, 0.0),
                 new Waypoint(120.0, 72.0, 0.0));
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
-                config, start, targets, BiobuzzField.obstacles(), new DijkstraParkAlgorithm());
+        FollowResult result = new TargetRoutePlanner(new DijkstraParkAlgorithm()).follow(
+                config, start, targets, BiobuzzField.obstacles());
 
         assertTrue(result.getUnvisitedTargets().isEmpty());
         List<Waypoint> path = result.getPath();
@@ -141,12 +141,79 @@ class TargetRoutePlannerTest {
                 new Waypoint(24.0, 72.0, 0.0),
                 new Waypoint(120.0, 72.0, 0.0));
 
-        TargetRouteResult result = TargetRoutePlanner.plan(
+        FollowResult result = new TargetRoutePlanner().follow(
                 config, start, targets, BiobuzzField.obstacles());
 
         assertTrue(result.getUnvisitedTargets().isEmpty());
         List<Waypoint> path = result.getPath();
         assertEquals(24.0, path.get(0).x, 1e-9);
+        assertEquals(120.0, path.get(path.size() - 1).x, 1e-9);
+    }
+
+    @Test
+    void midlineBlocksCrossFieldRouteInAuto() {
+        // In autonomous the midline (x = 70.75) is an obstacle, and the
+        // walls close off the way around its ends: there is no route
+        // from the west side to the east side, so the target is reported
+        // unvisited instead of a route crossing the midline.
+        RobotConfig config = robot17();
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        Waypoint east = new Waypoint(120.0, 72.0, 0.0);
+
+        FollowResult result = new TargetRoutePlanner().follow(
+                config, start, Collections.singletonList(east),
+                BiobuzzField.allObstacles(true));
+
+        assertTrue(result.getPath().isEmpty());
+        assertEquals(1, result.getUnvisitedTargets().size());
+        assertEquals(120.0, result.getUnvisitedTargets().get(0).x, 1e-9);
+    }
+
+    @Test
+    void crossFieldRouteAllowedInTeleop() {
+        // Without the midline obstacle the same route is allowed — but
+        // the walls still keep it inside the 141.5x141.5 field.
+        RobotConfig config = robot17();
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        Waypoint east = new Waypoint(120.0, 72.0, 0.0);
+
+        FollowResult result = new TargetRoutePlanner().follow(
+                config, start, Collections.singletonList(east),
+                BiobuzzField.allObstacles(false));
+
+        assertTrue(result.getUnvisitedTargets().isEmpty());
+        List<Waypoint> path = result.getPath();
+        assertEquals(120.0, path.get(path.size() - 1).x, 1e-9);
+        assertEquals(72.0, path.get(path.size() - 1).y, 1e-9);
+        boolean crossedMidline = false;
+        for (Waypoint waypoint : path) {
+            assertTrue(waypoint.x >= 0.0 && waypoint.x <= 141.5,
+                    "waypoint leaves the field: " + waypoint.x + "," + waypoint.y);
+            assertTrue(waypoint.y >= 0.0 && waypoint.y <= 141.5,
+                    "waypoint leaves the field: " + waypoint.x + "," + waypoint.y);
+            crossedMidline |= waypoint.x > BiobuzzField.MIDLINE_X_INCHES;
+        }
+        assertTrue(crossedMidline, "route never crossed the midline");
+    }
+
+    @Test
+    void nearWallTargetReportedUnvisitedWithWalls() {
+        // (8, 72) is 8 in from the west wall — inside the ~14 in band
+        // the inflated wall obstacle blocks — so no leg can reach it,
+        // while the in-field target is still visited.
+        RobotConfig config = robot17();
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        Waypoint nearWall = new Waypoint(8.0, 72.0, 0.0);
+        Waypoint reachable = new Waypoint(120.0, 72.0, 0.0);
+
+        FollowResult result = new TargetRoutePlanner().follow(
+                config, start, Arrays.asList(nearWall, reachable),
+                BiobuzzField.allObstacles(false));
+
+        assertEquals(1, result.getUnvisitedTargets().size());
+        assertEquals(8.0, result.getUnvisitedTargets().get(0).x, 1e-9);
+        List<Waypoint> path = result.getPath();
+        assertTrue(!path.isEmpty());
         assertEquals(120.0, path.get(path.size() - 1).x, 1e-9);
     }
 }

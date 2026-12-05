@@ -44,22 +44,23 @@ class WeaverRoutePlannerTest {
     }
 
     @Test
-    void twoOptBeatsGreedy() {
-        // Five targets, start heading east, brute force off: greedy takes
-        // the nearest first and ends up at 316.8; 2-opt reverses the route
-        // to the 264.7 optimum. (Costs are distance + 10x turn angle;
-        // the optimum was checked by exhaustive permutation search.)
+    void orderingFindsOptimum() {
+        // Five targets, start heading east: greedy takes the nearest
+        // first and ends up at 316.8; the optimum is 264.7. (Costs are
+        // distance + 10x turn angle; the optimum was checked by
+        // exhaustive permutation search.) Five targets is within the
+        // brute-force limit, so the planner returns the optimum
+        // directly — this used to force greedy + 2-opt via a Config
+        // that no longer exists, and is kept as the ordering test.
         Waypoint a = at(77, 83);
         Waypoint b = at(132, 24);
         Waypoint c = at(50, 30);
         Waypoint d = at(90, 67);
         Waypoint e = at(139, 47);
         Waypoint start = new Waypoint(123, 84, 0.0);
-        WeaverRoutePlanner.Config config = new WeaverRoutePlanner.Config()
-                .bruteForceOrderLimit(0);
 
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, start,
-                Arrays.asList(a, b, c, d, e), new Obstacle[0], config);
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
+                Arrays.asList(a, b, c, d, e), new Obstacle[0]);
 
         assertEquals(Arrays.asList("139.0,47.0", "132.0,24.0", "90.0,67.0",
                         "77.0,83.0", "50.0,30.0"),
@@ -74,7 +75,7 @@ class WeaverRoutePlannerTest {
         Waypoint target = at(120, 72);
         Obstacle[] obstacles = BiobuzzField.obstacles();
 
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, start,
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
                 Collections.singletonList(target), obstacles);
 
         List<Waypoint> path = result.getPath();
@@ -102,7 +103,7 @@ class WeaverRoutePlannerTest {
         Waypoint first = at(72, 72);
         Waypoint second = at(120, 72);
 
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, start,
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
                 Arrays.asList(first, second), new Obstacle[0]);
 
         assertEquals(Arrays.asList("72.0,72.0", "120.0,72.0"),
@@ -118,7 +119,7 @@ class WeaverRoutePlannerTest {
         Waypoint blocked = at(48, 72);
         Waypoint open = at(120, 72);
 
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, start,
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
                 Arrays.asList(blocked, open), BiobuzzField.obstacles());
 
         assertEquals(Collections.singletonList("120.0,72.0"),
@@ -133,7 +134,7 @@ class WeaverRoutePlannerTest {
 
     @Test
     void emptyInputReturnsEmptyPath() {
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, at(24, 72),
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, at(24, 72),
                 Collections.emptyList(), new Obstacle[0]);
 
         assertTrue(result.getPath().isEmpty());
@@ -149,11 +150,9 @@ class WeaverRoutePlannerTest {
         Waypoint start = at(24, 72);
         Waypoint first = at(72, 84);
         Waypoint second = at(120, 72);
-        WeaverRoutePlanner.Config config = new WeaverRoutePlanner.Config()
-                .intakeWidthIn(12.0);
 
-        WeaverRouteResult result = WeaverRoutePlanner.plan(CONFIG, start,
-                Arrays.asList(first, second), new Obstacle[0], config);
+        FollowResult result = new WeaverRoutePlanner(4.0, 12.0).follow(CONFIG, start,
+                Arrays.asList(first, second), new Obstacle[0]);
 
         // Keypoints sit at every third control point: start, capture of
         // the first target, then the last target dead-on.
@@ -165,5 +164,68 @@ class WeaverRoutePlannerTest {
         Waypoint last = controlPoints.get(6);
         assertEquals(120.0, last.x, DELTA);
         assertEquals(72.0, last.y, DELTA);
+    }
+
+    @Test
+    void midlineBlocksCrossFieldRouteInAuto() {
+        // In autonomous the midline (x = 70.75) is an obstacle, and the
+        // walls close off the way around its ends: no leg can be routed
+        // from the west side to the east side, so the target is reported
+        // unvisited instead of the chain crossing the midline.
+        Waypoint start = at(24, 72);
+        Waypoint east = at(120, 72);
+
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
+                Collections.singletonList(east), BiobuzzField.allObstacles(true));
+
+        assertTrue(result.getPath().isEmpty());
+        assertEquals(Collections.singletonList("120.0,72.0"),
+                coordinatesOf(result.getUnvisitedTargets()));
+    }
+
+    @Test
+    void crossFieldRouteAllowedInTeleop() {
+        // Without the midline obstacle the same route is allowed — but
+        // the walls still keep it inside the 141.5x141.5 field.
+        Waypoint start = at(24, 72);
+        Waypoint east = at(120, 72);
+
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
+                Collections.singletonList(east), BiobuzzField.allObstacles(false));
+
+        assertTrue(result.getUnvisitedTargets().isEmpty());
+        List<Waypoint> path = result.getPath();
+        Waypoint end = path.get(path.size() - 1);
+        assertEquals(120.0, end.x, DELTA);
+        assertEquals(72.0, end.y, DELTA);
+        boolean crossedMidline = false;
+        for (Waypoint waypoint : path) {
+            assertTrue(waypoint.x >= 0.0 && waypoint.x <= 141.5,
+                    "waypoint leaves the field: " + waypoint.x + "," + waypoint.y);
+            assertTrue(waypoint.y >= 0.0 && waypoint.y <= 141.5,
+                    "waypoint leaves the field: " + waypoint.x + "," + waypoint.y);
+            crossedMidline |= waypoint.x > BiobuzzField.MIDLINE_X_INCHES;
+        }
+        assertTrue(crossedMidline, "route never crossed the midline");
+    }
+
+    @Test
+    void nearWallStartIsTolerated() {
+        // The start (8, 72) sits 8 in from the west wall, inside the
+        // wall's clearance band — but the route only has to clear what
+        // the start itself already clears (endpoint relief), so the
+        // route out is still drivable. A near-wall TARGET is different:
+        // see TargetRoutePlannerTest.nearWallTargetReportedUnvisitedWithWalls.
+        Waypoint start = at(8, 72);
+        Waypoint east = at(120, 72);
+
+        FollowResult result = new WeaverRoutePlanner().follow(CONFIG, start,
+                Collections.singletonList(east), BiobuzzField.allObstacles(false));
+
+        assertTrue(result.getUnvisitedTargets().isEmpty());
+        List<Waypoint> path = result.getPath();
+        Waypoint end = path.get(path.size() - 1);
+        assertEquals(120.0, end.x, DELTA);
+        assertEquals(72.0, end.y, DELTA);
     }
 }
