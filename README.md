@@ -60,7 +60,7 @@ Path path = ParkPaths.toPedroPath(pathResult.getPath()); // one segment, tangent
 
 ## Usage — follow (target following)
 
-Two planners in `core/.../follow/` (compared in detail in
+Three planners in `core/.../follow/` (compared in detail in
 `core/src/main/java/com/rmsftc/autopark/follow/README.md`):
 
 ```java
@@ -73,25 +73,31 @@ PathResult balls = IntakeBallPath.generateIntakePath(
 Path ballPath = IntakeBallPedroPath.toPedroPath(balls);
 follower.follow(ballPath);
 
-// Weaver — targets whose field positions are already known, with obstacle
-// avoidance, heading policies, and visited/unvisited accounting.
-// Ported from Skeleton-Army/Marrow (MIT).
-WeaverResult woven = Weaver.builder()
-        .start(robotPose)
-        .targets(targets)          // Waypoints; NaN heading = no heading
-        .end(destination)
-        .obstacles(BiobuzzField.obstacles())
-        .generate();
-follower.follow(WeaverPedroPath.toPath(woven));
+// TargetRoutePlanner — targets whose field positions are already known.
+// One implementation, either park algorithm: greedy nearest-neighbour
+// ordering, each leg routed by the park algorithm, legs concatenated.
+TargetRouteResult route = TargetRoutePlanner.plan(
+        config, robotPose, targets, BiobuzzField.obstacles());
+follower.follow(TargetRoutePedroPath.toPedroPath(route));
+// route.getUnvisitedTargets() — blocked targets, skipped not dropped
+
+// WeaverRoutePlanner — the same known targets, but one smooth Bézier
+// curve with obstacle avoidance and an intake standoff. A slim
+// reimplementation of Marrow's Weaver algorithm on JTS (MIT,
+// Skeleton-Army/Marrow), not a port.
+WeaverRouteResult woven = WeaverRoutePlanner.plan(
+        config, robotPose, targets, BiobuzzField.obstacles(),
+        new WeaverRoutePlanner.Config().intakeWidthIn(12.0));
+follower.follow(WeaverRoutePedroPath.toPedroPath(woven));
 // woven.getVisitedTargets() / woven.getUnvisitedTargets()
 ```
 
 `IntakeBallPath` is the redesigned 20373 vision intake planner (not the v1
 file — its estimator, frame transform, and sequencer were all wrong; see the
-follow README). `Weaver` is a faithful port of Marrow's weaver package
-(`WeaverResult` is Marrow's `PathResult` renamed — the library already has
-one); its `Point`/`Zone` types stay package-private internals and the public
-boundary uses the library's `Waypoint` and `Obstacle`.
+follow README). The two lean planners replace the full Weaver port Shlok
+removed on Dec 5: `TargetRoutePlanner` sequences targets with park legs,
+`WeaverRoutePlanner` reimplements Weaver's ordering, capture points, and
+visibility-graph avoidance lean on JTS.
 
 ## What is ported from the 20373 codebase
 
@@ -101,7 +107,8 @@ boundary uses the library's `Waypoint` and `Obstacle`.
 - `BiobuzzField` — `FieldCoordinates` hive bases and flowers, and `Field`'s inflation rule.
 - `ParkPaths` — `Field.transitPath` (single `CompoundCurve` path, tangent heading).
 - `IntakeBallPath` (redesigned) — the 20373 vision-guided pollen intake planner: camera detections → estimated ball positions → score-sequenced waypoints, with the corrected area scale (3.1), explicit `pitchDownDegrees`, lens offset, longest-sequence fallback, and 9 in field clamp. Its Pedro path builder is `IntakeBallPedroPath` (through/adaptive Bézier, not `ParkPaths` — line legs cut corners past balls).
-- `Weaver` — Marrow's Bézier route generator through known field targets (MIT, Skeleton-Army/Marrow): builder, `TargetOrderer` (greedy + 2-opt, exhaustive to 7), `ObstacleAvoider`, `HeadingPolicy` FREE/LOCKED with turnaround paths, visited/unvisited results. Its Pedro converter is `WeaverPedroPath`.
+- `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Its Pedro converter is `TargetRoutePedroPath` (delegates to `ParkPaths`).
+- `WeaverRoutePlanner` — known targets, one smooth Bézier curve: a slim reimplementation of Marrow's Weaver algorithm on JTS (MIT, Skeleton-Army/Marrow) — brute-force ordering to 7 targets, else greedy + 2-opt, intake capture points, visibility-graph avoidance around JTS-buffered obstacles, visited/unvisited results. Its Pedro converter is `WeaverRoutePedroPath`.
 
 The A* grid and the Dijkstra lattice assume the 144 in field; threading a field size through `ParkAlgorithm` is a future step, not in 0.1.0. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
 

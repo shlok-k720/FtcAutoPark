@@ -1,21 +1,37 @@
-# Following targets: IntakeBallPath vs Weaver
+# Following targets: IntakeBallPath vs the two lean planners
 
-Two ways to drive through targets, in the same `follow` folder, for different
-jobs. `IntakeBallPath` plans from what the camera sees right now;
-`Weaver` plans from targets whose field positions are already known.
+Three ways to drive through targets, in the same `follow` folder, for
+different jobs. `IntakeBallPath` plans from what the camera sees right
+now; the two lean planners plan from targets whose field positions are
+already known.
 
-## The two planners at a glance
+The lean planners replace the Weaver port Shlok removed on Dec 5 (43
+files, `93e093a`): a full port of Marrow's Weaver was too much framework
+for this library. The replacement is two small implementations, one or
+two as the job needs — they are drastically different, so there are two:
 
-| | IntakeBallPath (redesigned) | Weaver (ported from Marrow) |
-|---|---|---|
-| **Inputs** | Live camera detections (`BallDetection`: confidence, area, tx, ty, optional label) + robot field pose + `CameraMount` + `Tunables` | Known target positions (`Waypoint`s) + start + optional end + `Obstacle`s + `PathConfig` |
-| **Core output** | `PathResult`: ordered waypoints (robot pose first, then one per ball, capture-point shifted) | `WeaverResult`: `PathRoute` of Bézier curves + visited / unvisited targets |
-| **FTC output** | `IntakeBallPedroPath.toPedroPath(result)` — one Pedro `Path` | `WeaverPedroPath.toPath(result)` — one Pedro `Path` |
-| **Sequencing** | Score-based DP over estimated balls (quality − turn − gap), longest achievable sequence as fallback | `TargetOrderer`: greedy nearest + 2-opt sweeps; exhaustive search up to the brute-force limit (7); `ordered()` / `maxTargets()`; unvisited targets reported, never silently dropped |
-| **Obstacles** | None — only the 9 in field clamp | Full `ObstacleAvoider`: tangent detours around zones, endpoint relief, smoothing |
-| **Heading** | Tangent throughout (drive facing the direction of travel) | Per-target `HeadingPolicy`: `FREE` (arrive from any direction) or `LOCKED` (arrive at the stored heading, with an arc `TurnaroundPath` when the heading demands it) |
-| **Intake** | `intakeOffsetInches` (default 0.0, unmeasured): aim the intake mouth, not the robot centre, at each ball | `PathConfig.intakeWidth` (0 = stop with the centre on each target): the generator checks the intake swath covers each target (`isCapturedByIntake`) |
-| **Test status** | 16 core unit tests + 4 ftc tests here (see below) | 21 Weaver test files + 4 zone test files = 25 files, 243 tests, all passing here |
+- `TargetRoutePlanner` — a single implementation parameterized by the
+  park algorithm, so it works with both A* and Dijkstra (that is the
+  "single/double"): order the targets, route each leg with a park
+  algorithm, concatenate the legs.
+- `WeaverRoutePlanner` — a slim reimplementation of Weaver's algorithm
+  on JTS ("modify Weaver slightly"): order the targets, shift each to an
+  intake capture point, join them with one smooth Bézier chain, reroute
+  the chain around obstacles with a visibility graph.
+
+## The three planners at a glance
+
+| | IntakeBallPath (redesigned) | TargetRoutePlanner | WeaverRoutePlanner (slim Weaver) |
+|---|---|---|---|
+| **Inputs** | Live camera detections (`BallDetection`: confidence, area, tx, ty, optional label) + robot field pose + `CameraMount` + `Tunables` | Known target positions (`Waypoint`s) + start + `Obstacle`s + a `ParkAlgorithm` for the legs | Known target positions (`Waypoint`s) + start + `Obstacle`s + a small `Config` (clearance, intake width, ordering weights) |
+| **Core output** | `PathResult`: ordered waypoints (robot pose first, then one per ball, capture-point shifted) | `TargetRouteResult implements PathResult`: concatenated leg waypoints + unvisited targets | `WeaverRouteResult implements PathResult`: sampled waypoints + Bézier control points + visited / unvisited targets |
+| **FTC output** | `IntakeBallPedroPath.toPedroPath(result)` — one Pedro `Path` | `TargetRoutePedroPath.toPedroPath(result)` — delegates to `ParkPaths` | `WeaverRoutePedroPath.toPedroPath(result)` — control points to `AtomicPath`/`CompoundPath` |
+| **Sequencing** | Score-based DP over estimated balls (quality − turn − gap), longest achievable sequence as fallback | Greedy nearest-neighbour from the current position (documented as greedy, not optimal) | Brute-force cheapest permutation for 7 or fewer targets, otherwise greedy nearest + 2-opt; cost is distance + `turnCostWeight` × turn angle |
+| **Obstacles** | None — only the 9 in field clamp | The park algorithms' own inflation (JTS union + buffer, mitre joins) | Visibility graph around JTS-buffered obstacles, with a shortest-path (A*) search — genuinely different routing from the park algorithms' grid / lattice search |
+| **Heading** | Tangent throughout (drive facing the direction of travel) | From the legs, as the park algorithms emit them | Tangent throughout; each target is approached heading along the travel direction |
+| **Intake** | `intakeOffsetInches` (default 0.0, unmeasured): aim the intake mouth, not the robot centre, at each ball | None — legs go dead-on to each target | `intakeWidthIn` (default 0.0): each non-last target is approached to a capture point up to half the intake width off the travel line, so the ball lands centred in front of the intake; the last target is dead-on |
+| **Path shape** | Smooth Bézier through the balls | Straight line legs, joined at the targets | One smooth Bézier chain through the capture points |
+| **Test status** | 16 core unit tests + 4 ftc tests here (see below) | 6 core unit tests + 2 ftc tests | 6 core unit tests + 2 ftc tests |
 
 ## IntakeBallPath — detections in, waypoints out
 
@@ -49,43 +65,84 @@ path is built in the ftc module by `IntakeBallPedroPath`.
   tangent heading. `ParkPaths` is deliberately NOT reused here: its straight
   line legs cut corners past balls and kink headings; intake needs the curves.
 
-## Weaver — known targets in, a route out
+## TargetRoutePlanner — known targets in, park legs out
 
-`Weaver.builder().start(...).targets(...).end(...).obstacles(...).generate()`
-returns a `WeaverResult` (renamed from Marrow's `PathResult`, which clashes
-with the library's `PathResult`). The route is a `PathRoute` of `PathCurve`
-Bézier segments; `WeaverPedroPath.toPath(result)` converts it to a Pedro
-`Path` (via `AtomicPath`/`CompoundPath`).
+`TargetRoutePlanner.plan(config, start, targets, obstacles)` (or the
+overload taking a `ParkAlgorithm`, defaulting to `new AStarParkAlgorithm()`)
+returns a `TargetRouteResult`. One implementation, both park algorithms:
+pass a `DijkstraParkAlgorithm` and the same entry point routes the same
+legs through the lattice instead of the grid.
 
-- **Sequencing.** `TargetOrderer` orders by repeatedly taking the nearest
-  target, then runs 2-opt sweeps; for small sets (up to the brute-force limit,
-  7) it searches every reachable order and keeps the longest, then cheapest.
-  `ordered()` keeps the caller's target order; `maxTargets(n)` visits at most
-  n and reports the rest as unvisited (`getUnvisitedTargets()`). A
-  `ReachabilityCheck` callback decides whether two targets are directly
-  reachable (obstacle-aware).
-- **Obstacles.** `ObstacleAvoider.avoid` reroutes the Bézier route around
-  zones with tangent detours and endpoint relief, then smooths it. Zones are
-  Marrow's `Point`/`Zone` types, kept as package-private internals: the
-  geometry needs them (NaN-heading convention, signed distance-to-boundary,
-  footprint-vs-zone distance, corner sampling) and they have no equivalent in
-  `Waypoint`/`Obstacle`. The public boundary uses library types: `Waypoint`
-  for points (NaN heading = no heading) and `Obstacle` for zones, converted
-  by the new `ObstacleZones` (JTS Polygon → `PolygonZone`,
-  MultiPolygon/GeometryCollection → `CompositeZone`, a JTS buffer disc →
-  `CircleZone` via a strict detector; no-area geometries and polygons with
-  holes are rejected, not silently dropped). Caller identity is preserved:
-  `getVisitedTargets()` returns the caller's original `Waypoint` objects.
-- **Heading.** `FREE` targets are reached from any direction; `LOCKED`
-  targets must be reached at their stored heading, and Weaver inserts an arc
-  `TurnaroundPath` when the heading demands a reversal. `PathConfig` carries
-  `intakeWidth`, robot size, clearance, `excludeBlockedTargets`, smoothing,
-  and turn-cost weight.
-- **Provenance.** Every ported file carries a header noting it is ported from
-  Skeleton-Army/Marrow (MIT License, Copyright (c) 2025 Skeleton Army) and
-  what changed. Marrow has no `RectangleZone` (the empty pre-fetched file was
-  a 404 body); `CompositeZone` was missing from the pre-fetched set and was
-  fetched from Marrow directly.
+- **Sequencing.** Greedy nearest-neighbour from the current position, by
+  JTS distance. Greedy, not optimal: the nearest target can sit behind a
+  wall and cost a long detour. Ordering by routed leg length instead of
+  straight-line distance would fix that, and is not built — the lean
+  planner stays lean; use `WeaverRoutePlanner` when ordering quality
+  matters.
+- **Legs.** Each leg is routed by the given park algorithm
+  (`calculatePathToPark`), and the waypoint lists are concatenated with
+  the duplicate joint waypoint dropped. Headings come from the legs.
+- **Unreachable targets.** A leg with fewer than 2 waypoints means no
+  route (both park algorithms return an empty path when trapped), so the
+  target is skipped and reported in `getUnvisitedTargets()` — the rest of
+  the route still runs. One blocked ball never kills the whole route, and
+  no target is silently dropped. A target within 0.5 in of the current
+  position counts as visited with no movement.
+- **Pedro path (`TargetRoutePedroPath`).** Delegates to
+  `ParkPaths.toPedroPath` — the route is line-leg waypoints, which is
+  exactly what `ParkPaths` converts. No duplicated logic. Throws
+  `NoRouteException` when the route has fewer than 2 waypoints.
+
+## WeaverRoutePlanner — known targets in, one smooth curve out
+
+`WeaverRoutePlanner.plan(config, start, targets, obstacles, new Config())`
+returns a `WeaverRouteResult`. This is Weaver's algorithm (Marrow,
+https://github.com/Skeleton-Army/Marrow, MIT, Copyright (c) 2025 Skeleton
+Army), reimplemented lean on JTS — the code is rewritten, not ported, and
+the file header carries the attribution.
+
+- **Sequencing.** Brute-force cheapest permutation for 7 or fewer targets,
+  otherwise greedy nearest + 2-opt improvement (8 passes, accept a
+  reversal only if it lowers the cost). Cost is distance plus
+  `turnCostWeight` (default 10.0) times the turn angle, so a route that
+  keeps going straight beats one that turns a lot.
+- **Intake capture.** Each non-last target is shifted to its capture
+  point: the point nearest the target where the target lands on the intake
+  line — along the travel direction, within half the intake width
+  sideways — clamped to `intakeWidthIn / 2`. If the shifted point is
+  blocked, the raw target is used. The last target is always dead-on.
+  With `intakeWidthIn = 0` every target is dead-on.
+- **Curve.** One smooth Bézier chain through the capture points: a Hermite
+  chain with handles one third of each span, sharing each keypoint's
+  heading, so it is C1-continuous by construction. No separate smoothing
+  pass — re-fitting an already-continuous chain added nothing.
+- **Obstacles.** A visibility graph, not the park algorithms' search:
+  boundary samples around each JTS-buffered obstacle (a fan of samples
+  around each rectangle corner, 24 radial samples for dense rings like a
+  buffered circle), connected by line-of-sight edges, searched with A*.
+  Clearance is the footprint radius in the direction of the obstacle
+  (halfWidth·|cos| + halfHeight·|sin|) plus clearance plus padding, and
+  the padding inflates by 0.5 in for up to 10 attempts. Endpoints inside
+  an obstacle's clearance are forgiven against that obstacle (endpoint
+  relief). The keypoints stay fixed while the chain is rerouted.
+- **Blocked targets.** A target is blocked when the robot's footprint at
+  it, grown by the clearance, intersects an obstacle; it is reported in
+  `getUnvisitedTargets()` and the rest still run, same as
+  `TargetRoutePlanner`.
+- **What was dropped from Weaver:** the Point/Zone hierarchy (JTS
+  `Coordinate`/`Geometry` instead — the library's `Obstacle` already wraps
+  a JTS geometry), HeadingPolicy, TurnaroundPath, sweep grouping, the
+  builder facade, and PathConfig's many knobs (one nested `Config` with
+  four fields). Targets are always approached heading along the travel
+  direction; ~180° reversals may hook, a documented known limit shared
+  with the redesign's adaptive builder.
+- **Pedro path (`WeaverRoutePedroPath`).** Translates the planner's cubic
+  chain directly — each cubic becomes an `AtomicPath` around a
+  `BezierCurve` with tangent heading, joined into a `CompoundPath` —
+  derived from Marrow's `PedroPathingConverter`. It does NOT rebuild
+  curves from waypoints the way `IntakeBallPedroPath` does: the planner
+  already computed the curves, so the converter translates them.
+  Throws `NoRouteException` when the result has no cubic chain.
 
 ## The intake offset is shared
 
@@ -93,8 +150,10 @@ The redesign's `intakeOffsetInches` was borrowed from Weaver: aim the mouth,
 not the centre, at each ball. Weaver expresses it as the intake width
 (`PathConfig.intakeWidth`, checked by `isCapturedByIntake`); IntakeBallPath
 expresses it as a forward shift of each ball waypoint
-(`Tunables.intakeOffsetInches`). Both default to centre-on-target (0.0) and
-both are unmeasured until the robot is calibrated.
+(`Tunables.intakeOffsetInches`); `WeaverRoutePlanner` expresses it as the
+capture-point shift (`Config.intakeWidthIn`). All default to
+centre-on-target (0.0) and all are unmeasured until the robot is calibrated.
+`TargetRoutePlanner` has no standoff — its legs go dead-on.
 
 ## When to use which
 
@@ -102,12 +161,17 @@ both are unmeasured until the robot is calibrated.
   positions. The estimator + sequencer is the point. Single-frame detections,
   no persistence or replanning: call it again on fresh detections when the
   scene changes.
-- **Weaver** — targets you already know (scouted or fixed field positions),
-  especially when obstacles, locked headings, or a visit budget (`maxTargets`,
-  unvisited accounting) matter. The route generator is the point.
-- **Together** — the hybrid the Dec 4 notes sketch: Weaver for the known
-  route to a standoff near the balls, IntakeBallPath for the final camera
-  chase (the last ~24 in), where the camera is more accurate than the map.
+- **TargetRoutePlanner** — targets you already know, when the route is
+  simple and you want the same park routing the autos use, in the smallest
+  possible code. One implementation, either park algorithm. Greedy ordering
+  is the price of staying lean.
+- **WeaverRoutePlanner** — targets you already know, when ordering quality,
+  a smooth curve, or obstacle avoidance around the hives matters. The
+  route generator is the point, and the intake standoff is built in.
+- **Together** — the hybrid the Dec 4 notes sketch: either lean planner
+  for the known route to a standoff near the balls, IntakeBallPath for the
+  final camera chase (the last ~24 in), where the camera is more accurate
+  than the map.
 
 ## v1 vs the redesign (why the port is the redesign, not v1)
 
@@ -144,11 +208,6 @@ estimator, frame transform, and sequencer were all wrong in compounding ways
 
 ## Test status, honestly
 
-- **Weaver:** 25 test files ported (21 Weaver + 4 zone), 243 tests, all
-  passing in this repo's harness. Two tests changed shape, not behaviour: the
-  `CompositeZone` cases in `ObstacleAvoiderTest` and
-  `ObstacleAvoiderEndpointReliefTest` pass the same union as two `Obstacle`s
-  (the avoider flattens composites identically).
 - **IntakeBallPath:** the redesign's 18 unit tests are adapted here as 16
   core unit tests + 4 ftc tests for the Pedro path builder. The Limelight
   `DetectorResult` adapter test was dropped (it needs FTC SDK + org.json);
@@ -157,6 +216,12 @@ estimator, frame transform, and sequencer were all wrong in compounding ways
   (closest approach < 2 in each); it does **not** prove a ball would be
   collected — nothing here deploys the ramp, runs the roller, or confirms a
   collection. Arrival is not intake.
+- **TargetRoutePlanner:** 6 core unit tests + 2 ftc tests. The ordering test
+  pins greedy nearest-first; the hive test pins skip-and-report.
+- **WeaverRoutePlanner:** 6 core unit tests + 2 ftc tests. The ordering test
+  pins a case where 2-opt beats greedy (316.8 → 264.7, the exhaustive
+  optimum); the avoidance test pins a detour around the west hive that
+  never enters it.
 - **What neither proves:** the camera mount (6 in up, pitched down 35°,
   centred) and the area scale (3.1) are placeholders, not measurements.
 
