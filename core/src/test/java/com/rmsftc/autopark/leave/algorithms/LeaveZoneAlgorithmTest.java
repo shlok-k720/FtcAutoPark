@@ -68,7 +68,7 @@ class LeaveZoneAlgorithmTest {
     void customBufferWidensClearRegion() {
         RobotConfig config = robot17();
         LeaveZoneAlgorithm leave = new LeaveZoneAlgorithm();
-        FieldPerimeter perimeter = new FieldPerimeter(144.0, 5.0);
+        FieldPerimeter perimeter = new FieldPerimeter(141.5, 5.0);
         Waypoint start = new Waypoint(10.0, 72.0, 0.0);
 
         List<Waypoint> path = leave.calculatePathToLeave(config, start, perimeter).getPath();
@@ -87,8 +87,9 @@ class LeaveZoneAlgorithmTest {
         // Footprint edge 3.5 in past the west wall: touching, distance -3.5.
         assertTrue(leave.isTouchingWall(config, new Waypoint(5.0, 72.0, 0.0), perimeter));
         assertEquals(-3.5, leave.distanceToNearestWall(config, new Waypoint(5.0, 72.0, 0.0), perimeter), 1e-9);
-        // Mid-field: clear by 63.5 in.
-        assertFalse(leave.isTouchingWall(config, new Waypoint(72.0, 72.0, 0.0), perimeter));
-        assertEquals(63.5, leave.distanceToNearestWall(config, new Waypoint(72.0, 72.0, 0.0), perimeter), 1e-9);
+        // Mid-field (the 141.5 in field centre): clear by 62.25 in
+        // (70.75 to the nearest wall, minus the 8.5 in half-width).
+        assertFalse(leave.isTouchingWall(config, new Waypoint(70.75, 70.75, 0.0), perimeter));
+        assertEquals(62.25, leave.distanceToNearestWall(config, new Waypoint(70.75, 70.75, 0.0), perimeter), 1e-9);
     }
 }

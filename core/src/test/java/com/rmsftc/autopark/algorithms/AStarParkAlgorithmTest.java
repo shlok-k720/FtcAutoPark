@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** Tests for {@link AStarParkAlgorithm} on the BIOBUZZ preset field. */
 class AStarParkAlgorithmTest {
@@ -72,6 +73,39 @@ class AStarParkAlgorithmTest {
         Geometry forbidden = PathfinderSupport.forbiddenSpace(
                 obstacles, config, PathfinderSupport.DEFAULT_CLEARANCE_IN);
         assertSegmentClear(path, forbidden);
+    }
+
+    @Test
+    void intermediateWaypointsAreCellCentersOfRealField() {
+        RobotConfig config = robot17();
+        Obstacle[] obstacles = BiobuzzField.obstacles();
+        // Garden side to loading side, straight through both hive bases.
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        Waypoint end = new Waypoint(120.0, 72.0, 0.0);
+
+        List<Waypoint> path = new AStarParkAlgorithm()
+                .calculatePathToPark(config, start, end, obstacles).getPath();
+
+        assertTrue(path.size() > 2, "expected a detour with intermediate cell centers: " + path);
+        // The grid tiles the real 141.5 in field in 24 cells per side, so
+        // every intermediate waypoint (a cell center) sits at
+        // 141.5 / 24 * (k + 0.5) on each axis. On the old 144 in grid the
+        // centers were 3 + 6k, which matches none of these.
+        double cell = 141.5 / 24.0;
+        for (int i = 1; i < path.size() - 1; i++) {
+            Waypoint waypoint = path.get(i);
+            assertIsGridCoordinate(waypoint.x, cell);
+            assertIsGridCoordinate(waypoint.y, cell);
+        }
+    }
+
+    private static void assertIsGridCoordinate(double coordinate, double cell) {
+        for (int k = 0; k < 24; k++) {
+            if (Math.abs(coordinate - cell * (k + 0.5)) < 1e-6) {
+                return;
+            }
+        }
+        fail("not a 141.5-grid cell center: " + coordinate);
     }
 
     @Test

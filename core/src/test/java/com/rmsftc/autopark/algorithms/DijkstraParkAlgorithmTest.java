@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** Tests for {@link DijkstraParkAlgorithm} on the BIOBUZZ preset field. */
 class DijkstraParkAlgorithmTest {
@@ -72,6 +73,38 @@ class DijkstraParkAlgorithmTest {
         Geometry forbidden = PathfinderSupport.forbiddenSpace(
                 obstacles, config, PathfinderSupport.DEFAULT_CLEARANCE_IN);
         assertSegmentClear(path, forbidden);
+    }
+
+    @Test
+    void intermediateWaypointsAreLatticePoints() {
+        RobotConfig config = robot17();
+        Obstacle[] obstacles = BiobuzzField.obstacles();
+        // Garden side to loading side, straight through both hive bases.
+        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
+        Waypoint end = new Waypoint(120.0, 72.0, 0.0);
+
+        List<Waypoint> path = new DijkstraParkAlgorithm()
+                .calculatePathToPark(config, start, end, obstacles).getPath();
+
+        assertTrue(path.size() > 2, "expected a detour via the lattice, not the direct shot: " + path);
+        // The lattice is 18 / 70.75 / 123.5 on each axis in the 141.5 in
+        // field; every intermediate waypoint is a lattice point. On the
+        // old 144 in lattice the centre was 72, which matches none of these.
+        double[] lattice = {18.0, 70.75, 123.5};
+        for (int i = 1; i < path.size() - 1; i++) {
+            Waypoint waypoint = path.get(i);
+            assertIsLatticeCoordinate(waypoint.x, lattice);
+            assertIsLatticeCoordinate(waypoint.y, lattice);
+        }
+    }
+
+    private static void assertIsLatticeCoordinate(double coordinate, double[] lattice) {
+        for (double value : lattice) {
+            if (Math.abs(coordinate - value) < 1e-9) {
+                return;
+            }
+        }
+        fail("not a lattice coordinate (18 / 70.75 / 123.5): " + coordinate);
     }
 
     @Test
