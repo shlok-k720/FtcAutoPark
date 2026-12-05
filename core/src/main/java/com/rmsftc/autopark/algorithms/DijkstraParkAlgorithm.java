@@ -22,8 +22,8 @@ import java.util.PriorityQueue;
  * park algorithm A* replaced in November 2026.
  *
  * <p>The graph nodes are the start, the goal, and a 3x3 lattice of fixed
- * waypoints (18 / 72 / 126 in on each axis — pulled 6 in closer to the
- * field edge than a 24 / 72 / 120 lattice, so park routes keep a wider
+ * waypoints (18 / 70.75 / 123.5 in on each axis — pulled 6 in closer to the
+ * field edge than a 24 / 70.75 / 117.5 lattice, so park routes keep a wider
  * berth around the hive instead of cutting through the central band).
  * Two nodes are joined when they have a clear line of sight past the
  * forbidden space, weighted by their straight-line distance; Dijkstra's
@@ -46,6 +46,13 @@ import java.util.PriorityQueue;
  * unreachable in the graph).
  */
 public final class DijkstraParkAlgorithm implements ParkAlgorithm {
+
+    // Lattice geometry, derived from the 141.5 in field: one point 18 in
+    // from each wall and one on the field centre (70.75), on each axis.
+    private static final double FIELD_SIZE_IN = 141.5;
+    private static final double LATTICE_MARGIN_IN = 18.0;
+    private static final double[] LATTICE_COORDINATES = {
+        LATTICE_MARGIN_IN, FIELD_SIZE_IN / 2.0, FIELD_SIZE_IN - LATTICE_MARGIN_IN };
 
     private final double clearanceIn;
 
@@ -120,12 +127,10 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
         uniquePoints.add(endCoord);
 
         // 3x3 lattice of fixed waypoints, pulled 6 in closer to the field edge
-        // (18 / 72 / 126 instead of 24 / 72 / 120) so park routes keep a wider
-        // berth around the hive instead of cutting through the central band.
-        for (int j = 1; j <= 3; j++) {
-            double coordinateX = 54.0 * j - 36.0;
-            for (int k = 1; k <= 3; k++) {
-                double coordinateY = 54.0 * k - 36.0;
+        // (18 / 70.75 / 123.5 instead of 24 / 70.75 / 117.5) so park routes keep
+        // a wider berth around the hive instead of cutting through the central band.
+        for (double coordinateX : LATTICE_COORDINATES) {
+            for (double coordinateY : LATTICE_COORDINATES) {
                 Coordinate fixedPoint = new Coordinate(coordinateX, coordinateY);
                 if (!uniquePoints.contains(fixedPoint)) {
                     uniquePoints.add(fixedPoint);

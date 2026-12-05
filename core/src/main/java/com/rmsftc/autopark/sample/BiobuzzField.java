@@ -25,13 +25,15 @@ import com.rmsftc.autopark.util.Obstacle;
  * rule wins.
  *
  * <p>The park algorithms ({@code AStarParkAlgorithm},
- * {@code DijkstraParkAlgorithm}) still assume the 144 in field (A* grid
- * 6 in / 24 cells per side, Dijkstra lattice 18/72/126), so a park leg
- * can plan up to 2.5 in outside the real 141.5 boundary. The follow
- * planners correct that with a field clamp (see {@code FieldClamp}):
- * every route waypoint is clamped inside [margin, 141.5 − margin],
- * margin = half the robot's largest side. The perimeter is a bounds,
- * not an obstacle — there is no wall obstacle, and none is needed.
+ * {@code DijkstraParkAlgorithm}) are built for the real 141.5 in field:
+ * the A* grid tiles it in 24 cells per side (each 141.5 / 24 ≈ 5.90 in)
+ * and the Dijkstra lattice is 18 / 70.75 / 123.5. The field size is
+ * still a constant in each algorithm, not threaded through the
+ * {@code ParkAlgorithm} interface — on a different field the grid and
+ * lattice would need the size passed in. The follow planners still
+ * clamp every route waypoint inside [margin, 141.5 − margin] (see
+ * {@code FieldClamp}): the perimeter is a bounds, not an obstacle —
+ * there is no wall obstacle, and none is needed.
  */
 public final class BiobuzzField {
 

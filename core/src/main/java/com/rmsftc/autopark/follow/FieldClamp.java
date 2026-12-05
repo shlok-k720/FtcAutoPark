@@ -22,9 +22,8 @@ import org.locationtech.jts.geom.Coordinate;
  * segment between two in-field points stays in-field — the visibility
  * graph and the park legs cannot exit the field on their own. The
  * clamp only corrects waypoints that are themselves outside the field
- * or closer than half-width to a wall (the park grid still assumes
- * 144, so a leg can stray up to 2.5 in outside the real 141.5
- * boundary). For the smooth planner the control points are clamped
+ * or closer than half-width to a wall (a caller-supplied target right
+ * on the wall, for example). For the smooth planner the control points are clamped
  * too: a Bézier curve is a convex combination of its control points,
  * so a chain whose control points are all inside the box stays inside
  * it.

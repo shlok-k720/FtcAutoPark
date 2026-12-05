@@ -17,12 +17,12 @@ import java.util.PriorityQueue;
 
 /**
  * Sample {@link ParkAlgorithm}: A* over a uniform cell grid of the whole
- * 144x144 in field. Ported from the 20373 codebase's {@code
+ * 141.5x141.5 in field. Ported from the 20373 codebase's {@code
  * AStarPathfinder}, which replaced the visibility-graph {@code
  * DijkstraPathfinder}.
  *
- * <p>The grid covers the field in 6 in cells (24 cells per side, 576
- * cells); a cell is blocked iff its center point lies inside the
+ * <p>The grid covers the field in 141.5 / 24 ≈ 5.90 in cells (24 cells
+ * per side, 576 cells); a cell is blocked iff its center point lies inside the
  * forbidden geometry. Movement is 8-directional with the standard octile
  * heuristic, and a diagonal step is allowed only when both orthogonal
  * neighbor cells are free, so the path never cuts the corner of a blocked
@@ -52,17 +52,18 @@ import java.util.PriorityQueue;
  * when it is clear, detour through a neighboring cell when it is not,
  * and give up when no neighbor is visible from both endpoints.
  *
- * <p>The grid assumes the 144 in BIOBUZZ field (see {@code BiobuzzField}).
+ * <p>The grid is built for the 141.5 in BIOBUZZ field (see {@code BiobuzzField}).
  * On a different field the grid would need the field size threaded through
  * — the {@link ParkAlgorithm} interface does not carry it yet.
  */
 public final class AStarParkAlgorithm implements ParkAlgorithm {
 
-    // Grid geometry, from Constants.Field.AStar in the 20373 codebase:
-    // cell edge 6 in, so the grid is 144 / 6 = 24 cells per side.
-    private static final double FIELD_SIZE_IN = 144.0;
-    private static final double CELL_SIZE_IN = 6.0;
+    // Grid geometry: 24 cells per side, so each cell is 141.5 / 24 ≈ 5.90 in.
+    // (From Constants.Field.AStar in the 20373 codebase, rescaled from the
+    // 144 in field the team models to the real 141.5 in field.)
+    private static final double FIELD_SIZE_IN = 141.5;
     private static final int CELLS_PER_SIDE = 24;
+    private static final double CELL_SIZE_IN = FIELD_SIZE_IN / CELLS_PER_SIDE;
     private static final double EPSILON = 1e-9;
     private static final int OPEN_SET_INITIAL_CAPACITY = 64;
     private static final double DIAGONAL_COST = CELL_SIZE_IN * Math.sqrt(2.0);
