@@ -2,7 +2,6 @@ package com.rmsftc.autopark.ftc;
 
 import com.rmsftc.autopark.algorithms.AStarParkAlgorithm;
 import com.rmsftc.autopark.algorithms.ParkAlgorithm;
-import com.rmsftc.autopark.leave.FieldPerimeter;
 import com.rmsftc.autopark.leave.algorithms.LeaveZoneAlgorithm;
 import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.PathResult;
@@ -13,7 +12,7 @@ import com.pedropathing.paths.Path;
 
 /**
  * BIOBUZZ helpers: park and leave on the season field, straight to a Pedro
- * path. The field preset (hive bases, flowers, 144x144 perimeter) comes
+ * path. The field preset (hive bases, flowers, 141.5x141.5 perimeter) comes
  * from {@link BiobuzzField}; the algorithms are the core samples — A* by
  * default, Dijkstra on request. Follow the returned path with your own
  * Follower; this class only builds paths.
@@ -38,7 +37,7 @@ public final class BiobuzzPark {
         return ParkPaths.toPedroPath(result.getPath());
     }
 
-    /** Leave path from the start pose on the BIOBUZZ field (144x144, 3 in margin). */
+    /** Leave path from the start pose on the BIOBUZZ field (141.5x141.5, 3 in margin). */
     public static Path leavePath(RobotConfig config, Waypoint start) {
         PathResult result = new LeaveZoneAlgorithm()
                 .calculatePathToLeave(config, start, BiobuzzField.perimeter());
