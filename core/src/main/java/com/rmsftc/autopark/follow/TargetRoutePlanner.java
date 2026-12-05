@@ -9,19 +9,18 @@ import com.rmsftc.autopark.util.Waypoint;
 import org.locationtech.jts.geom.Coordinate;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
- * One small implementation for following a route through known targets.
- *
- * <p>This is deliberately a SINGLE implementation, not a framework: it
- * sequences the targets and routes each leg with a park algorithm, and
- * nothing else. It is parameterized by the {@link ParkAlgorithm} used for
- * the legs, so the same code works with BOTH A* and Dijkstra — that is
- * the "single/double" of the design. There are no new geometry types: the
- * ordering math is JTS ({@link Coordinate#distance}), obstacles are the
- * library's {@link Obstacle} (already a JTS wrapper), and the leg routing
- * — including obstacle inflation — is the park algorithms' own.
+ * One small {@link FollowAlgorithm}: sequence the targets and route each
+ * leg with a park algorithm, and nothing else. It is parameterized by
+ * the {@link ParkAlgorithm} used for the legs, so the same code works
+ * with BOTH A* and Dijkstra — that is the "single/double" of the design.
+ * There are no new geometry types: the ordering math is JTS
+ * ({@link Coordinate#distance}), obstacles are the library's
+ * {@link Obstacle} (already a JTS wrapper), and the leg routing —
+ * including obstacle inflation — is the park algorithms' own.
  *
  * <p>Ordering is a greedy nearest-neighbour pass from the current
  * position, by straight-line JTS distance. Greedy is not optimal: the
@@ -33,35 +32,40 @@ import java.util.List;
  * straight-line distance.
  *
  * <p>An unreachable target does not kill the route: it is reported in
- * {@link TargetRouteResult#getUnvisitedTargets()} and the planner
- * continues with the rest. A target already under the robot (within
+ * {@link FollowResult#getUnvisitedTargets()} and the planner continues
+ * with the rest. A target already under the robot (within
  * {@link #ALREADY_THERE_INCHES}) counts as visited with no movement.
  */
-public final class TargetRoutePlanner {
+public final class TargetRoutePlanner implements FollowAlgorithm {
 
     /** A target this close to the current pose counts as already reached. */
     static final double ALREADY_THERE_INCHES = 0.5;
 
-    private TargetRoutePlanner() {
+    private final ParkAlgorithm legPlanner;
+
+    /** Uses the default leg planner (A*). */
+    public TargetRoutePlanner() {
+        this(new AStarParkAlgorithm());
     }
 
-    /** Plans the route with the default leg planner (A*). */
-    public static TargetRouteResult plan(RobotConfig config, Waypoint start,
-                                         List<Waypoint> targets, Obstacle[] obstacles) {
-        return plan(config, start, targets, obstacles, new AStarParkAlgorithm());
+    /** @param legPlanner the park algorithm used for every leg */
+    public TargetRoutePlanner(ParkAlgorithm legPlanner) {
+        if (legPlanner == null) {
+            throw new NullPointerException("legPlanner");
+        }
+        this.legPlanner = legPlanner;
     }
 
     /**
      * Plans a route through the targets: greedy nearest-neighbour order,
-     * each leg routed by {@code legPlanner}, legs concatenated with the
+     * each leg routed by the leg planner, legs concatenated with the
      * duplicate joint waypoint dropped.
      *
-     * @param legPlanner the park algorithm used for every leg
-     * @return the concatenated route plus any targets no leg could reach
+     * @return the concatenated route plus visited and unvisited targets
      */
-    public static TargetRouteResult plan(RobotConfig config, Waypoint start,
-                                         List<Waypoint> targets, Obstacle[] obstacles,
-                                         ParkAlgorithm legPlanner) {
+    @Override
+    public FollowResult follow(RobotConfig config, Waypoint start,
+                               List<Waypoint> targets, Obstacle[] obstacles) {
         if (config == null) {
             throw new NullPointerException("config");
         }
@@ -71,9 +75,6 @@ public final class TargetRoutePlanner {
         if (targets == null) {
             throw new NullPointerException("targets");
         }
-        if (legPlanner == null) {
-            throw new NullPointerException("legPlanner");
-        }
         for (Waypoint target : targets) {
             if (target == null) {
                 throw new IllegalArgumentException("targets must not contain null");
@@ -82,9 +83,10 @@ public final class TargetRoutePlanner {
         Obstacle[] safeObstacles = obstacles == null ? new Obstacle[0] : obstacles;
 
         List<Waypoint> route = new ArrayList<>();
+        List<Waypoint> visited = new ArrayList<>();
         List<Waypoint> unvisited = new ArrayList<>();
         if (targets.isEmpty()) {
-            return new TargetRouteResult(route, unvisited);
+            return new FollowResult(route, visited, unvisited);
         }
 
         List<Waypoint> remaining = new ArrayList<>(targets);
@@ -98,6 +100,7 @@ public final class TargetRoutePlanner {
             if (leg.size() < 2) {
                 if (jtsDistance(current, next) <= ALREADY_THERE_INCHES) {
                     // Already on the target: visited, no movement needed.
+                    visited.add(next);
                     current = next;
                     continue;
                 }
@@ -109,9 +112,10 @@ public final class TargetRoutePlanner {
                 route.add(leg.get(i));
             }
             firstLeg = false;
+            visited.add(next);
             current = next;
         }
-        return new TargetRouteResult(route, unvisited);
+        return new FollowResult(route, visited, unvisited);
     }
 
     /** Greedy nearest neighbour by JTS straight-line distance. */

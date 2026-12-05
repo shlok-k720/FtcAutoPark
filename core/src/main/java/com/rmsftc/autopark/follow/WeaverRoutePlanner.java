@@ -29,8 +29,9 @@ import java.util.List;
  * <ul>
  *   <li>Target ordering: brute-force cheapest permutation for 7 or fewer
  *       targets, otherwise greedy nearest-neighbour + 2-opt improvement.
- *       Cost is distance plus {@code turnCostWeight} times the turn angle,
- *       so a route that keeps going straight beats one that turns a lot.
+ *       Cost is distance plus a fixed turn weight (10.0) times the turn
+ *       angle, so a route that keeps going straight beats one that turns
+ *       a lot.
  *   <li>Obstacle avoidance as a visibility graph: boundary samples around
  *       JTS-buffered obstacles, connected by line-of-sight edges, searched
  *       with A* — a genuinely different route from the park algorithms'
@@ -47,9 +48,10 @@ import java.util.List;
  *       {@code Geometry} do that job. The library's {@link Obstacle} already
  *       wraps a JTS geometry, so there is no second geometry model.
  *   <li>HeadingPolicy, TurnaroundPath, sweep grouping, the WeaverBuilder
- *       facade, and PathConfig's many knobs — one nested {@link Config}
- *       with four fields replaces them. Targets are always approached
- *       heading along the travel direction.
+ *       facade, and PathConfig's many knobs — the only two numbers a
+ *       caller can set are the constructor arguments (clearance, intake
+ *       width); the ordering weights are fixed internals, not knobs.
+ *       Targets are always approached heading along the travel direction.
  *   <li>The separate {@code smooth()} pass: the Hermite chain is already
  *       C1-continuous by construction (adjacent cubics share each keypoint's
  *       heading), so re-fitting it added nothing.
@@ -59,102 +61,64 @@ import java.util.List;
  * </ul>
  *
  * <p>Java 8, no {@code java.time}, no {@code List.of}. Core imports no Pedro
- * or FTC SDK types. The ftc converter is {@code WeaverRoutePedroPath}.
+ * or FTC SDK types. The ftc converter is {@code FollowPedroPath}.
  */
-public final class WeaverRoutePlanner {
+public final class WeaverRoutePlanner implements FollowAlgorithm {
 
     private static final GeometryFactory FACTORY = new GeometryFactory();
 
+    // The only numbers a caller can set are the two constructor arguments
+    // below. Everything else that used to be a constant here is an
+    // algorithm internal: sampling densities and iteration caps are
+    // inlined where they are used (each is used once, in one method), and
+    // the ordering weights are fixed below — tuned internals, not knobs.
+
+    /** Targets at or below this count are ordered by exhaustive search. */
     private static final int MAX_BRUTE_FORCE_ORDER_LIMIT = 7;
-    private static final int TWO_OPT_PASSES = 8;
-    private static final int TWO_OPT_MAX_TARGETS = 200;
-    private static final int SEGMENT_CHECKS = 12;
-    private static final int SMOOTH_SAMPLES = 100;
-    private static final int MAX_INFLATE_ATTEMPTS = 10;
-    private static final int CORNER_SAMPLES = 8;
+
+    /** Weight of the turn angle (radians) in the ordering cost. */
+    private static final double TURN_COST_WEIGHT = 10.0;
+
+    /** Radial samples around a dense obstacle ring (a buffered circle is a 32-gon). */
     private static final int RADIAL_SAMPLES = 24;
-    private static final int DENSE_RING_VERTICES = 12;
-    private static final int SAMPLES_PER_CUBIC = 16;
+
+    /** Finite-difference step for the signed-distance gradient. */
     private static final double GRADIENT_EPS = 1e-3;
+
+    /** Extra push-out beyond footprint + clearance, so boundary samples sit outside the buffered zone. */
     private static final double SEED_PAD = 0.75;
-    private static final double MIN_TANGENT_BASELINE = 1.0;
-    private static final double ALREADY_THERE_INCHES = 0.5;
+
     private static final double EPSILON = 1e-9;
 
-    /** Small config for the planner: clearance, intake width, ordering weights. */
-    public static final class Config {
-        private double clearanceIn = 4.0;
-        private double intakeWidthIn = 0.0;
-        private double turnCostWeight = 10.0;
-        private int bruteForceOrderLimit = MAX_BRUTE_FORCE_ORDER_LIMIT;
+    private final double clearanceIn;
+    private final double intakeWidthIn;
 
-        /** How far from a wall an obstacle boundary keeps the robot, in inches. */
-        public double getClearanceIn() {
-            return clearanceIn;
-        }
-
-        public Config clearanceIn(double clearanceIn) {
-            this.clearanceIn = requireFinite("clearanceIn", clearanceIn);
-            return this;
-        }
-
-        /** Width of the intake, in inches: each non-last target is approached
-         * to a capture point this far before it (half the width off the
-         * travel line). 0 means drive dead-on to every target. */
-        public double getIntakeWidthIn() {
-            return intakeWidthIn;
-        }
-
-        public Config intakeWidthIn(double intakeWidthIn) {
-            this.intakeWidthIn = requireFinite("intakeWidthIn", intakeWidthIn);
-            return this;
-        }
-
-        /** Weight of the turn angle (radians) in the ordering cost. 0 orders
-         * by distance only; higher values prefer routes that keep going
-         * straight. */
-        public double getTurnCostWeight() {
-            return turnCostWeight;
-        }
-
-        public Config turnCostWeight(double turnCostWeight) {
-            this.turnCostWeight = requireFinite("turnCostWeight", turnCostWeight);
-            return this;
-        }
-
-        /** Targets at or below this count are ordered by exhaustive
-         * permutation search. Clamped to [0, 7]; larger counts use
-         * greedy nearest-neighbour + 2-opt. */
-        public int getBruteForceOrderLimit() {
-            return bruteForceOrderLimit;
-        }
-
-        public Config bruteForceOrderLimit(int bruteForceOrderLimit) {
-            this.bruteForceOrderLimit = Math.max(0,
-                    Math.min(MAX_BRUTE_FORCE_ORDER_LIMIT, bruteForceOrderLimit));
-            return this;
-        }
-
-        private static double requireFinite(String name, double value) {
-            if (!Double.isFinite(value)) {
-                throw new IllegalArgumentException(name + " must be finite: " + value);
-            }
-            return value;
-        }
+    /** Default: 4 in clearance, no intake standoff (drive dead-on to every target). */
+    public WeaverRoutePlanner() {
+        this(4.0, 0.0);
     }
 
-    private WeaverRoutePlanner() {
+    /**
+     * @param clearanceIn how far from an obstacle boundary the robot keeps, in inches
+     * @param intakeWidthIn width of the intake, in inches: each non-last target is
+     *     approached to a capture point this far before it (half the width off the
+     *     travel line). 0 means drive dead-on to every target.
+     */
+    public WeaverRoutePlanner(double clearanceIn, double intakeWidthIn) {
+        this.clearanceIn = requireFinite("clearanceIn", clearanceIn);
+        this.intakeWidthIn = requireFinite("intakeWidthIn", intakeWidthIn);
     }
 
-    /** Plan with default config: 4 in clearance, no intake standoff. */
-    public static WeaverRouteResult plan(RobotConfig config, Waypoint start,
-                                         List<Waypoint> targets, Obstacle[] obstacles) {
-        return plan(config, start, targets, obstacles, new Config());
+    private static double requireFinite(String name, double value) {
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException(name + " must be finite: " + value);
+        }
+        return value;
     }
 
-    public static WeaverRouteResult plan(RobotConfig config, Waypoint start,
-                                         List<Waypoint> targets, Obstacle[] obstacles,
-                                         Config routeConfig) {
+    @Override
+    public FollowResult follow(RobotConfig config, Waypoint start,
+                               List<Waypoint> targets, Obstacle[] obstacles) {
         if (config == null) {
             throw new NullPointerException("config");
         }
@@ -163,9 +127,6 @@ public final class WeaverRoutePlanner {
         }
         if (targets == null) {
             throw new NullPointerException("targets");
-        }
-        if (routeConfig == null) {
-            throw new NullPointerException("routeConfig");
         }
         for (Waypoint target : targets) {
             if (target == null) {
@@ -177,11 +138,11 @@ public final class WeaverRoutePlanner {
 
         double halfWidth = config.getBotWidth() / 2.0;
         double halfHeight = config.getBotLength() / 2.0;
-        double clearance = routeConfig.getClearanceIn();
-        double intakeHalfWidth = routeConfig.getIntakeWidthIn() / 2.0;
+        double clearance = clearanceIn;
+        double intakeHalfWidth = intakeWidthIn / 2.0;
 
         // 1. Order the targets.
-        List<Waypoint> ordered = orderTargets(start, targets, routeConfig);
+        List<Waypoint> ordered = orderTargets(start, targets);
 
         // 2. Drop targets the robot cannot reach: a target is blocked when the
         // robot's footprint at it, grown by the clearance, touches an obstacle.
@@ -204,8 +165,12 @@ public final class WeaverRoutePlanner {
         // reached — it counts as visited without adding a degenerate keypoint.
         // The last target is always dead-on; earlier ones are shifted to the
         // intake capture point, unless that point is blocked.
+        // keypointTargets runs parallel to keypoints (null for the start),
+        // so the leg filter below can report a dropped keypoint's target.
         List<Coordinate> keypoints = new ArrayList<>();
         keypoints.add(coord(start));
+        List<Waypoint> keypointTargets = new ArrayList<>();
+        keypointTargets.add(null);
         List<Double> headings = new ArrayList<>();
         headings.add(0.0);
         List<Waypoint> visited = new ArrayList<>();
@@ -213,7 +178,7 @@ public final class WeaverRoutePlanner {
         for (int i = 0; i < reachable.size(); i++) {
             Waypoint target = reachable.get(i);
             Coordinate raw = coord(target);
-            if (raw.distance(keypoints.get(keypoints.size() - 1)) <= ALREADY_THERE_INCHES) {
+            if (raw.distance(keypoints.get(keypoints.size() - 1)) <= 0.5) {
                 visited.add(target);
                 previousRaw = raw;
                 continue;
@@ -231,14 +196,37 @@ public final class WeaverRoutePlanner {
                 }
             }
             keypoints.add(centre);
+            keypointTargets.add(target);
             headings.add(heading);
             visited.add(target);
             previousRaw = raw;
         }
 
+        // 3b. Drop keypoints whose leg from the previous keypoint cannot be
+        // routed at all: a leg is feasible when it is directly clear or a
+        // visibility-graph detour exists. An un-routable leg means the
+        // target sits across a barrier with no way around (the midline,
+        // a wall) — report it unvisited instead of returning a chain
+        // that crosses the barrier (routeCurve's fallback would).
+        for (int i = 1; i < keypoints.size(); i++) {
+            Coordinate from = keypoints.get(i - 1);
+            Coordinate to = keypoints.get(i);
+            if (routeSegmentWaypoints(from, to, polygons, halfWidth, halfHeight,
+                    clearance, 0.0) == null) {
+                Waypoint dropped = keypointTargets.get(i);
+                keypoints.remove(i);
+                keypointTargets.remove(i);
+                headings.remove(i);
+                visited.remove(dropped);
+                unvisited.add(dropped);
+                i--;
+            }
+        }
+
         if (keypoints.size() == 1) {
-            // Nothing to drive to: every target was blocked, or already there.
-            return new WeaverRouteResult(Collections.emptyList(), Collections.emptyList(),
+            // Nothing to drive to: every target was blocked, already there,
+            // or across an un-routable barrier.
+            return new FollowResult(Collections.emptyList(), Collections.emptyList(),
                     visited, unvisited);
         }
         if (Double.isNaN(start.heading)) {
@@ -254,30 +242,43 @@ public final class WeaverRoutePlanner {
         controlPoints = routeCurve(controlPoints, keypoints, headings.get(0),
                 headings.get(headings.size() - 1), polygons, halfWidth, halfHeight, clearance);
 
+        // 5b. The rerouted chain is only usable if it validates: when the
+        // fitted curve still clips an obstacle, fall back to straight legs
+        // between the visibility-graph waypoints — every one of those
+        // segments was verified clear, so the fallback cannot cross an
+        // obstacle or leave the field. (The legs were already proven
+        // routable in 3b, so the waypoints below always exist.)
+        if (!isChainClear(controlPoints, keypoints, polygons, halfWidth, halfHeight,
+                clearance, 0.0)) {
+            List<Coordinate> waypoints = collectWaypoints(keypoints, polygons,
+                    halfWidth, halfHeight, clearance, 0.0);
+            if (waypoints != null) {
+                controlPoints = straightChain(waypoints);
+            }
+        }
+
         // 6. Sample the chain into waypoints with tangent headings.
         List<Waypoint> path = sampleChain(controlPoints);
         List<Waypoint> controlPointWaypoints = new ArrayList<>();
         for (Coordinate c : controlPoints) {
             controlPointWaypoints.add(new Waypoint(c.x, c.y, Double.NaN));
         }
-        return new WeaverRouteResult(path, controlPointWaypoints, visited, unvisited);
+        return new FollowResult(path, controlPointWaypoints, visited, unvisited);
     }
 
     // ------------------------------------------------------------------ ordering
 
     /** Brute-force for 7 or fewer targets, else greedy nearest + 2-opt. */
-    private static List<Waypoint> orderTargets(Waypoint start, List<Waypoint> targets,
-                                               Config routeConfig) {
+    private static List<Waypoint> orderTargets(Waypoint start, List<Waypoint> targets) {
         List<Waypoint> ordered = new ArrayList<>(targets);
         if (ordered.size() <= 1) {
             return ordered;
         }
-        double turnCostWeight = routeConfig.getTurnCostWeight();
-        if (ordered.size() <= routeConfig.getBruteForceOrderLimit()) {
-            return bruteForceOrder(start, ordered, turnCostWeight);
+        if (ordered.size() <= MAX_BRUTE_FORCE_ORDER_LIMIT) {
+            return bruteForceOrder(start, ordered, TURN_COST_WEIGHT);
         }
         greedyOrder(start, ordered);
-        twoOpt(start, ordered, turnCostWeight);
+        twoOpt(start, ordered, TURN_COST_WEIGHT);
         return ordered;
     }
 
@@ -327,11 +328,13 @@ public final class WeaverRoutePlanner {
 
     /** 2-opt improvement: reverse any sublist that lowers the cost. */
     private static void twoOpt(Waypoint start, List<Waypoint> order, double turnCostWeight) {
-        if (order.size() > TWO_OPT_MAX_TARGETS) {
+        // 2-opt is quadratic per pass, so it is capped at 200 targets and
+        // 8 passes — beyond that the greedy order stands.
+        if (order.size() > 200) {
             return;
         }
         double bestCost = pathCost(start, order, turnCostWeight);
-        for (int pass = 0; pass < TWO_OPT_PASSES; pass++) {
+        for (int pass = 0; pass < 8; pass++) {
             boolean improved = false;
             for (int i = 0; i < order.size(); i++) {
                 for (int j = i + 1; j < order.size(); j++) {
@@ -481,8 +484,8 @@ public final class WeaverRoutePlanner {
             Coordinate p1 = controlPoints.get(3 * c + 1);
             Coordinate p2 = controlPoints.get(3 * c + 2);
             Coordinate p3 = controlPoints.get(3 * c + 3);
-            for (int s = 0; s < SAMPLES_PER_CUBIC; s++) {
-                double t = (double) s / SAMPLES_PER_CUBIC;
+            for (int s = 0; s < 16; s++) {
+                double t = (double) s / 16;
                 path.add(evalCubic(p0, p1, p2, p3, t));
             }
         }
@@ -498,6 +501,28 @@ public final class WeaverRoutePlanner {
         double x = u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x;
         double y = u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y;
         return new Waypoint(x, y, cubicHeading(p0, p1, p2, p3, t));
+    }
+
+    /** Straight legs as a cubic chain: each cubic's handles coincide with
+     * its endpoints, so the curve IS the straight segment. Used as the
+     * last resort when a fitted curve fails validation — the waypoints
+     * come from the visibility graph, whose every segment was verified
+     * clear, so the straight chain cannot cross an obstacle. */
+    private static List<Coordinate> straightChain(List<Coordinate> waypoints) {
+        List<Coordinate> chain = new ArrayList<>();
+        for (int i = 0; i + 1 < waypoints.size(); i++) {
+            Coordinate from = waypoints.get(i);
+            Coordinate to = waypoints.get(i + 1);
+            if (i == 0) {
+                chain.add(new Coordinate(from));
+                chain.add(new Coordinate(from));
+            } else {
+                chain.add(new Coordinate(from));
+            }
+            chain.add(new Coordinate(to));
+            chain.add(new Coordinate(to));
+        }
+        return chain;
     }
 
     /** Tangent heading of a cubic at t, by its derivative; when the
@@ -534,7 +559,7 @@ public final class WeaverRoutePlanner {
         }
         List<List<Coordinate>> routes = new ArrayList<>();
         double padding = 0.0;
-        for (int attempt = 0; attempt < MAX_INFLATE_ATTEMPTS; attempt++) {
+        for (int attempt = 0; attempt < 10; attempt++) {
             List<Coordinate> waypoints = collectWaypoints(keypoints, polygons,
                     halfWidth, halfHeight, clearance, padding);
             if (waypoints == null) {
@@ -578,9 +603,9 @@ public final class WeaverRoutePlanner {
                                                           List<Geometry> polygons,
                                                           double halfWidth, double halfHeight,
                                                           double clearance, double extra) {
-        List<EndpointRelief> reliefs = Arrays.asList(
-                EndpointRelief.at(start, polygons),
-                EndpointRelief.at(end, polygons));
+        List<double[]> reliefs = Arrays.asList(
+                marginCaps(start, polygons),
+                marginCaps(end, polygons));
         if (isSegmentClear(start, end, polygons, halfWidth, halfHeight, clearance, extra,
                 reliefs)) {
             return Arrays.asList(new Coordinate(start), new Coordinate(end));
@@ -611,7 +636,7 @@ public final class WeaverRoutePlanner {
                                               List<Geometry> polygons,
                                               double halfWidth, double halfHeight,
                                               double clearance, double extra,
-                                              List<EndpointRelief> reliefs) {
+                                              List<double[]> reliefs) {
         int count = nodes.size();
         double[] distances = new double[count];
         Arrays.fill(distances, Double.POSITIVE_INFINITY);
@@ -667,9 +692,9 @@ public final class WeaverRoutePlanner {
         return route;
     }
 
-    private static List<EndpointRelief> edgeReliefs(int from, int to, int start, int goal,
-                                                    List<EndpointRelief> reliefs) {
-        List<EndpointRelief> edge = new ArrayList<>();
+    private static List<double[]> edgeReliefs(int from, int to, int start, int goal,
+                                              List<double[]> reliefs) {
+        List<double[]> edge = new ArrayList<>();
         if (from == start || to == start) {
             edge.add(reliefs.get(0));
         }
@@ -693,7 +718,7 @@ public final class WeaverRoutePlanner {
             return samples;
         }
         Coordinate centre = polygon.getCentroid().getCoordinate();
-        if (ring.length <= DENSE_RING_VERTICES) {
+        if (ring.length <= 12) { // Few vertices: fan around each corner.
             for (int i = 0; i < ring.length; i++) {
                 Coordinate corner = ring[i];
                 Coordinate previous = ring[(i + ring.length - 1) % ring.length];
@@ -704,8 +729,8 @@ public final class WeaverRoutePlanner {
                 while (sweep <= 0.0) {
                     sweep += 2 * Math.PI;
                 }
-                for (int k = 0; k <= CORNER_SAMPLES; k++) {
-                    double theta = previousAngle + sweep * k / CORNER_SAMPLES;
+                for (int k = 0; k <= 8; k++) {
+                    double theta = previousAngle + sweep * k / 8;
                     double offset = footprintRadius(theta - heading, halfWidth, halfHeight)
                             + clearance + extra + SEED_PAD;
                     samples.add(new Coordinate(
@@ -801,8 +826,10 @@ public final class WeaverRoutePlanner {
         if (outgoingLength <= EPSILON || incomingLength <= EPSILON || cornerAngle < EPSILON) {
             return bearing(previous, next);
         }
-        double ratio = Math.max(MIN_TANGENT_BASELINE / incomingLength,
-                MIN_TANGENT_BASELINE / outgoingLength);
+        // 1 in is the shortest leg that still steers the tangent; shorter
+        // legs blend toward the chord instead of swinging the handle.
+        double ratio = Math.max(1.0 / incomingLength,
+                1.0 / outgoingLength);
         double scale = Math.min(1.0, Math.min(1.0 / ratio,
                 Math.abs(Math.cos(cornerAngle / 2.0)) / Math.sin(cornerAngle / 2.0)));
         double bx = Math.cos(incoming) + scale * Math.cos(outgoing);
@@ -821,9 +848,9 @@ public final class WeaverRoutePlanner {
                                         List<Geometry> polygons,
                                         double halfWidth, double halfHeight,
                                         double clearance, double extra) {
-        List<EndpointRelief> reliefs = new ArrayList<>();
+        List<double[]> reliefCaps = new ArrayList<>();
         for (Coordinate keypoint : keypoints) {
-            reliefs.add(EndpointRelief.at(keypoint, polygons));
+            reliefCaps.add(marginCaps(keypoint, polygons));
         }
         int cubics = (controlPoints.size() - 1) / 3;
         for (int c = 0; c < cubics; c++) {
@@ -831,14 +858,17 @@ public final class WeaverRoutePlanner {
             Coordinate p1 = controlPoints.get(3 * c + 1);
             Coordinate p2 = controlPoints.get(3 * c + 2);
             Coordinate p3 = controlPoints.get(3 * c + 3);
-            List<EndpointRelief> touching = new ArrayList<>();
-            for (EndpointRelief relief : reliefs) {
-                if (relief.isAt(p0) || relief.isAt(p3)) {
-                    touching.add(relief);
+            List<double[]> touching = new ArrayList<>();
+            for (int k = 0; k < keypoints.size(); k++) {
+                // Same point (within 1e-9): the relief forgives clearance
+                // near a keypoint inside an obstacle's clearance.
+                if (keypoints.get(k).distance(p0) < 1e-9
+                        || keypoints.get(k).distance(p3) < 1e-9) {
+                    touching.add(reliefCaps.get(k));
                 }
             }
-            for (int s = 0; s <= SMOOTH_SAMPLES; s++) {
-                double t = (double) s / SMOOTH_SAMPLES;
+            for (int s = 0; s <= 100; s++) {
+                double t = (double) s / 100;
                 Waypoint sample = evalCubic(p0, p1, p2, p3, t);
                 if (!isPointClear(new Coordinate(sample.x, sample.y), sample.heading,
                         polygons, halfWidth, halfHeight, clearance, extra, touching)) {
@@ -854,10 +884,10 @@ public final class WeaverRoutePlanner {
                                           List<Geometry> polygons,
                                           double halfWidth, double halfHeight,
                                           double clearance, double extra,
-                                          List<EndpointRelief> reliefs) {
+                                          List<double[]> reliefs) {
         double heading = bearing(start, end);
-        for (int i = 0; i <= SEGMENT_CHECKS; i++) {
-            double t = (double) i / SEGMENT_CHECKS;
+        for (int i = 0; i <= 12; i++) {
+            double t = (double) i / 12;
             Coordinate point = new Coordinate(
                     start.x + (end.x - start.x) * t,
                     start.y + (end.y - start.y) * t);
@@ -877,7 +907,7 @@ public final class WeaverRoutePlanner {
                                         List<Geometry> polygons,
                                         double halfWidth, double halfHeight,
                                         double clearance, double extra,
-                                        List<EndpointRelief> reliefs) {
+                                        List<double[]> reliefs) {
         double widest = Math.hypot(halfWidth, halfHeight) + clearance + extra;
         for (int i = 0; i < polygons.size(); i++) {
             Geometry polygon = polygons.get(i);
@@ -887,8 +917,8 @@ public final class WeaverRoutePlanner {
             }
             double required = footprintRadius(obstacleDirection(polygon, point) - heading,
                     halfWidth, halfHeight) + clearance + extra;
-            for (EndpointRelief relief : reliefs) {
-                required = Math.min(required, relief.marginCap(i));
+            for (double[] caps : reliefs) {
+                required = Math.min(required, caps[i]);
             }
             if (distance < required - 1e-6) {
                 return false;
@@ -924,35 +954,18 @@ public final class WeaverRoutePlanner {
                 + halfHeight * Math.abs(Math.sin(relativeAngle));
     }
 
-    /** The relief an endpoint gets: an endpoint inside an obstacle is
-     * forgiven clearance against that obstacle (cap -inf), otherwise its
-     * cap is its signed distance to it, so the route only has to clear
-     * what the endpoint itself already clears. */
-    private static final class EndpointRelief {
-        private final Coordinate point;
-        private final double[] marginCaps;
-
-        private EndpointRelief(Coordinate point, double[] marginCaps) {
-            this.point = point;
-            this.marginCaps = marginCaps;
+    /** The relief an endpoint gets, as margin caps (one per obstacle): an
+     * endpoint inside an obstacle is forgiven clearance against that
+     * obstacle (cap -inf), otherwise its cap is its signed distance to
+     * it, so the route only has to clear what the endpoint itself
+     * already clears. */
+    private static double[] marginCaps(Coordinate point, List<Geometry> polygons) {
+        double[] caps = new double[polygons.size()];
+        for (int i = 0; i < polygons.size(); i++) {
+            double distance = signedDistance(polygons.get(i), point);
+            caps[i] = distance < 0.0 ? Double.NEGATIVE_INFINITY : distance;
         }
-
-        static EndpointRelief at(Coordinate point, List<Geometry> polygons) {
-            double[] caps = new double[polygons.size()];
-            for (int i = 0; i < polygons.size(); i++) {
-                caps[i] = signedDistance(polygons.get(i), point) < 0.0
-                        ? Double.NEGATIVE_INFINITY : signedDistance(polygons.get(i), point);
-            }
-            return new EndpointRelief(point, caps);
-        }
-
-        boolean isAt(Coordinate other) {
-            return point.distance(other) < 1e-9;
-        }
-
-        double marginCap(int obstacle) {
-            return marginCaps[obstacle];
-        }
+        return caps;
     }
 
     // ------------------------------------------------------------- geometry

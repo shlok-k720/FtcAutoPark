@@ -1,8 +1,14 @@
 package com.rmsftc.autopark.follow;
 
+import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.SimplePathResult;
 import com.rmsftc.autopark.util.Waypoint;
+
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.LineString;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -75,7 +81,9 @@ import java.util.Set;
  *   here.</li>
  *   <li><b>Field clamp.</b> Waypoints are clamped inside the field with a
  *   robot-footprint margin, so a noisy detection cannot send the robot
- *   into a wall. (No flower keep-outs yet — follow-up.)</li>
+ *   into a wall. The {@code Obstacle[]} overload additionally drops
+ *   balls estimated inside an obstacle (grown by 1.0 in) or across one
+ *   from the robot — hive bases, walls, and the midline in auto.</li>
  *   <li><b>Hygiene.</b> NaN detector fields are rejected up front; null
  *   inputs and empty results return an empty {@link PathResult} instead of
  *   throwing or returning null (the redesign returned null — the library
@@ -119,8 +127,16 @@ public final class IntakeBallPath {
     /** Small-value threshold shared by the estimator and the waypoint builder. */
     static final double EPSILON = 1e-6;
 
-    /** Field size in inches (144 x 144), used by the field clamp. */
-    static final double FIELD_SIZE_INCHES = 144.0;
+    /** Field size in inches (141.5 x 141.5), used by the field clamp. */
+    static final double FIELD_SIZE_INCHES = 141.5;
+
+    /** Estimation slack for the obstacle filter, inches: obstacles are
+     * grown by this much before a ball is tested against them. 1.0 in —
+     * any larger margin would drop legitimate balls resting against a
+     * wall (their centre sits only 2.4 in from the wall face: 1 in of
+     * wall plus the 1.4 in ball radius), while 1.0 in still catches a
+     * ball inside a hive base or across the midline. */
+    static final double OBSTACLE_MARGIN_INCHES = 1.0;
 
     /** Camera geometry: where the ball camera's lens sits and where it points. */
     public static final class CameraMount {
@@ -237,12 +253,37 @@ public final class IntakeBallPath {
             int numBalls,
             Tunables tunables
     ) {
+        return generateIntakePath(robotPose, detections, mount, numBalls, tunables,
+                new Obstacle[0]);
+    }
+
+    /**
+     * Same as {@link #generateIntakePath(Waypoint, List, CameraMount, int,
+     * Tunables)}, but an estimated ball whose position falls inside an
+     * obstacle (grown by 1.0 in of estimation slack), or whose straight
+     * line from the robot crosses a grown obstacle, is dropped — so a ball
+     * inside a hive base, or across the midline in autonomous, never
+     * makes the route. Pass the field's obstacles, e.g. {@code
+     * BiobuzzField.allObstacles(auto)}. The 9 in field clamp still
+     * guards the perimeter. The straight-line check is an approximation:
+     * a ball hidden behind an obstacle from the current pose is skipped
+     * for this frame and reappears on the next frame as the robot moves.
+     */
+    public static PathResult generateIntakePath(
+            Waypoint robotPose,
+            List<BallDetection> detections,
+            CameraMount mount,
+            int numBalls,
+            Tunables tunables,
+            Obstacle[] obstacles
+    ) {
         if (robotPose == null || detections == null || mount == null || tunables == null) {
             return SimplePathResult.empty();
         }
         if (numBalls <= 0 || detections.isEmpty()) return SimplePathResult.empty();
 
-        List<DetectionCandidate> candidates = buildCandidates(robotPose, detections, mount, tunables);
+        List<DetectionCandidate> candidates = buildCandidates(robotPose, detections, mount,
+                tunables, obstacles);
         if (candidates.isEmpty()) return SimplePathResult.empty();
 
         List<DetectionCandidate> selected = selectBestSequence(
@@ -260,10 +301,20 @@ public final class IntakeBallPath {
             CameraMount mount,
             Tunables t
     ) {
+        return buildCandidates(robotPose, detections, mount, t, new Obstacle[0]);
+    }
+
+    static List<DetectionCandidate> buildCandidates(
+            Waypoint robotPose,
+            List<BallDetection> detections,
+            CameraMount mount,
+            Tunables t,
+            Obstacle[] obstacles
+    ) {
         List<DetectionCandidate> candidates = new ArrayList<>();
         for (BallDetection detection : detections) {
             DetectionCandidate candidate = toCandidate(robotPose, detection, mount, t);
-            if (candidate != null) {
+            if (candidate != null && !isBlockedByObstacle(robotPose, candidate, obstacles)) {
                 candidates.add(candidate);
             }
         }
@@ -289,6 +340,33 @@ public final class IntakeBallPath {
         deduped.sort(Comparator.comparingDouble(
                 (DetectionCandidate candidate) -> candidate.forwardDistance));
         return deduped;
+    }
+
+    /** Is this candidate unusable because of an obstacle? The ball is
+     * dropped when its estimated position falls inside an obstacle grown
+     * by the estimation slack, or when the straight line from the robot
+     * to it crosses a grown obstacle. The robot is assumed to start
+     * outside the grown obstacles. */
+    private static boolean isBlockedByObstacle(Waypoint robotPose,
+                                               DetectionCandidate candidate,
+                                               Obstacle[] obstacles) {
+        if (obstacles == null || obstacles.length == 0) {
+            return false;
+        }
+        GeometryFactory factory = new GeometryFactory();
+        Coordinate ball = new Coordinate(candidate.fieldPose.x, candidate.fieldPose.y);
+        Coordinate robot = new Coordinate(robotPose.x, robotPose.y);
+        LineString leg = factory.createLineString(new Coordinate[] {robot, ball});
+        for (Obstacle obstacle : obstacles) {
+            if (obstacle == null || obstacle.geometry() == null) {
+                continue;
+            }
+            Geometry grown = obstacle.geometry().buffer(OBSTACLE_MARGIN_INCHES);
+            if (grown.contains(factory.createPoint(ball)) || grown.intersects(leg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static DetectionCandidate toCandidate(
