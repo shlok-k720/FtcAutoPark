@@ -54,14 +54,15 @@ FollowResult result = algorithm.follow(config, start, targets, BiobuzzField.allO
 Path path = FollowPedroPath.toPath(result); // throws NoRouteException when there is nothing to follow
 ```
 
-## Obstacles: hive + walls + midline (in auto)
+## Obstacles: hive + midline (in auto); the perimeter is a clamp
 
-Walls and the midline are just more `Obstacle`s — no new bounds type,
-no interface change. One call, correct by default:
+The midline is just another `Obstacle` — no new bounds type, no
+interface change. The perimeter is not an obstacle at all: it is a
+bounds, enforced by a clamp (below). One call, correct by default:
 
 ```java
-BiobuzzField.allObstacles(true)  // autonomous: hives + flowers + walls + midline
-BiobuzzField.allObstacles(false) // teleop: hives + flowers + walls (no midline — the robot may cross)
+BiobuzzField.allObstacles(true)  // autonomous: hives + flowers + midline
+BiobuzzField.allObstacles(false) // teleop: hives + flowers (no midline — the robot may cross)
 ```
 
 - **The field is 141.5x141.5 in**, not 144. `BiobuzzField.perimeter()`
@@ -69,8 +70,10 @@ BiobuzzField.allObstacles(false) // teleop: hives + flowers + walls (no midline 
   the north and east flowers moved with the boundary (far edge 141.5,
   near edge 136.6 — the 4.9 in depth from the team's
   `FieldCoordinates` is unchanged); west and south flowers are
-  unchanged. The hives keep their `FieldCoordinates` values (west
-  45–51, east 93–99, y 50–94) — see the open question below.
+  unchanged. The hives are centred on the field centre (70.75 ± 24 in:
+  west 43.75–49.75, east 91.75–97.75, y 50–94), per Shlok — in the 144
+  frame the wall-based and centre-based rules agreed, in the 141.5
+  frame they diverge by 1.25 in and the centre rule wins.
 - **The midline is vertical, x = 70.75.** Verified from the 20373
   codebase: the red hive goals sit west (x 60) and the blue ones east
   (x 84), the red loading zone is west (x 0–12) and the blue one east
@@ -78,36 +81,37 @@ BiobuzzField.allObstacles(false) // teleop: hives + flowers + walls (no midline 
   "stays west of the x=72 midpoint" — the alliances split west/east,
   so the midline is the vertical line through the field centre.
   `BiobuzzField.midline()` is a 1 in wide rect centred on 70.75,
-  running the full height of the field.
-- **The walls are 1 in thick rects just inside the boundary**
-  (`BiobuzzField.walls()`). The planners inflate obstacles by the
-  robot's half-diagonal plus clearance — about 14 in — so a wall
-  obstacle keeps the robot's centre roughly 14 in from the wall.
-  Consequence, stated plainly: **starts and targets closer than ~14 in
-  to a wall cannot be routed while the walls are passed, and are
-  reported unvisited.** That includes the team's own poses — starts
-  (60, 10), (32, 134), (84, 130), (112, 10), destinations (9, 104),
-  (135, 38), sweep poses at x = 8, corner poses (9, 130), (9, 2),
-  loadingIntake (14, 108). Keep starts and targets ≥ ~14 in from the
-  walls when passing walls, or pass hives + midline only for near-wall
-  work. The one exception: Weaver tolerates a near-wall *start* (the
-  route only has to clear what the start itself already clears —
-  endpoint relief), but still blocks near-wall *targets*.
+  running the full height of the field. It is still a plain obstacle,
+  so the planners inflate it like any other — a dead band of roughly
+  ±14 in around x = 70.75 in auto. Open question whether the midline
+  should become a bounds like the walls (a clamp to the start's side
+  instead of an inflated obstacle).
+- **The perimeter is a bounds, not an obstacle.** There is no wall
+  obstacle: the planners inflate every obstacle by the robot's
+  half-diagonal plus clearance, which is right for a hive base but
+  wrong for a wall — a wall obstacle used to block every start and
+  target within ~14 in of the boundary, including the team's own
+  poses. Instead both planners clamp the finished route into
+  [margin, 141.5 − margin] (`FieldClamp`, one shared helper),
+  margin = half the robot's largest side (9.0 in for the default
+  18x18 config — the same 9 in as `IntakeBallPath`'s clamp) — as
+  close as the robot's centre can physically get to a wall. A target
+  within the margin is visited at its clamped point. Why a clamp is
+  enough: the field is convex, so any straight segment between two
+  in-field points stays in-field — the visibility graph and the park
+  legs cannot exit the field on their own; the clamp only corrects
+  waypoints that are themselves outside the field or closer than
+  half-width to a wall (the park grid still assumes 144, so a leg can
+  stray up to 2.5 in outside the real boundary). For the smooth
+  planner the control points are clamped too: a Bézier curve is a
+  convex combination of its control points, so a chain whose control
+  points are all inside the box stays inside it.
 - **The park grid still assumes 144.** `AStarParkAlgorithm` (6 in grid,
   24 cells per side) and `DijkstraParkAlgorithm` (lattice 18/72/126)
   were not changed in this refactor — that is a separate fix to their
   tested grid code. Until it lands, a park leg can plan up to 2.5 in
-  outside the real 141.5 boundary, so **the follow planners' wall
-  obstacles are what keep routes in-field**. Pass
-  `allObstacles(...)`, not `obstacles()`, when the route must stay
-  inside the field.
-- **Open question — hive centring.** In the 144 frame the hives are
-  both 45–51 in from their side wall AND 24 in from the centre
-  (72 ± 24); in the 141.5 frame those two rules diverge by 1.25 in
-  (wall-based east hive would be 90.5–96.5, centre-based 91.75–97.75),
-  and the hive midpoint (72) and the field centre (70.75) differ by the
-  same 1.25 in. Shlok to decide which rule the hives follow; until then
-  the values above are the team's own numbers, unchanged.
+  outside the real 141.5 boundary; the follow planners' field clamp
+  corrects that.
 
 ## Why `Tunables` stays and `Config` is gone
 
@@ -153,11 +157,11 @@ kinds of thing:
 | **Core output** | `PathResult`: ordered waypoints (robot pose first, then one per ball, capture-point shifted) | `FollowResult implements PathResult`: concatenated leg waypoints + visited / unvisited targets, no control points | `FollowResult implements PathResult`: sampled waypoints + Bézier control points + visited / unvisited targets |
 | **FTC output** | `IntakeBallPedroPath.toPedroPath(result)` — one Pedro `Path` | `FollowPedroPath.toPath(result)` — delegates to `ParkPaths` | `FollowPedroPath.toPath(result)` — control points to `AtomicPath`/`CompoundPath` |
 | **Sequencing** | Score-based DP over estimated balls (quality − turn − gap), longest achievable sequence as fallback | Greedy nearest-neighbour from the current position (documented as greedy, not optimal) | Brute-force cheapest permutation for 7 or fewer targets, otherwise greedy nearest + 2-opt; cost is distance + turn weight (10.0) × turn angle |
-| **Obstacles** | The `Obstacle[]` overload drops balls estimated inside a grown obstacle (1.0 in margin) or across one from the robot; plus the 9 in field clamp | The park algorithms' own inflation (JTS union + buffer, mitre joins); legs that cannot be routed are skipped and reported | Visibility graph around JTS-buffered obstacles, with a shortest-path (A*) search — genuinely different routing from the park algorithms' grid / lattice search; legs with no route are dropped and reported, and the final chain is validated with a straight-leg fallback |
+| **Obstacles** | The `Obstacle[]` overload drops balls estimated inside a grown obstacle (1.0 in margin) or across one from the robot; plus the 9 in field clamp | The park algorithms' own inflation (JTS union + buffer, mitre joins); legs that cannot be routed are skipped and reported; the finished route is clamped into [margin, 141.5 − margin] (`FieldClamp`) | Visibility graph around JTS-buffered obstacles, with a shortest-path (A*) search — genuinely different routing from the park algorithms' grid / lattice search; legs with no route are dropped and reported, and the final chain is validated with a straight-leg fallback; control points and sampled waypoints are clamped into [margin, 141.5 − margin] (`FieldClamp`) |
 | **Heading** | Tangent throughout (drive facing the direction of travel) | From the legs, as the park algorithms emit them | Tangent throughout; each target is approached heading along the travel direction |
 | **Intake** | `intakeOffsetInches` (default 0.0, unmeasured): aim the intake mouth, not the robot centre, at each ball | None — legs go dead-on to each target | `intakeWidthIn` (default 0.0): each non-last target is approached to a capture point up to half the intake width off the travel line, so the ball lands centred in front of the intake; the last target is dead-on |
 | **Path shape** | Smooth Bézier through the balls | Straight line legs, joined at the targets | One smooth Bézier chain through the capture points |
-| **Test status** | 19 core unit tests + 4 ftc tests here (see below) | 9 core unit tests (ftc tests in `FollowPedroPathTest`) | 9 core unit tests (ftc tests in `FollowPedroPathTest`) |
+| **Test status** | 19 core unit tests + 4 ftc tests here (see below) | 10 core unit tests (ftc tests in `FollowPedroPathTest`) | 10 core unit tests (ftc tests in `FollowPedroPathTest`) |
 
 ## IntakeBallPath — detections in, waypoints out
 
@@ -272,9 +276,9 @@ the file header carries the attribution. `new WeaverRoutePlanner
   `getUnvisitedTargets()` and the rest still run, same as
   `TargetRoutePlanner`. A keypoint whose leg from the previous keypoint
   cannot be routed at all — no direct line, no visibility-graph detour,
-  which is exactly the midline-with-walls case — is dropped the same
-  way, instead of the old behaviour of returning the original chain
-  straight across the barrier. And the rerouted chain is validated
+  which is exactly the midline case (it spans the full height) — is
+  dropped the same way, instead of the old behaviour of returning the
+  original chain straight across the barrier. And the rerouted chain is validated
   before it is returned: if the fitted curve still clips an obstacle,
   the planner falls back to straight legs between the visibility-graph
   waypoints, whose every segment was verified clear.
@@ -367,18 +371,25 @@ estimator, frame transform, and sequencer were all wrong in compounding ways
   is driven over the balls (closest approach < 2 in each); it does **not**
   prove a ball would be collected — nothing here deploys the ramp, runs the
   roller, or confirms a collection. Arrival is not intake.
-- **TargetRoutePlanner:** 9 core unit tests (6 original + 3 walls/midline:
-  midline blocks a cross-field route in auto, the same route is allowed in
-  teleop and stays in-field, a near-wall target is reported unvisited).
-  The ordering test pins greedy nearest-first; the hive test pins
-  skip-and-report. The ftc converter tests live in `FollowPedroPathTest`.
-- **WeaverRoutePlanner:** 9 core unit tests (6 original + 3 walls/midline:
-  midline blocks a cross-field route in auto, the same route is allowed in
-  teleop and stays in-field, a near-wall start is tolerated via endpoint
-  relief). The ordering test pins the exhaustive optimum (264.7 — brute
-  force for 5 targets, the old Config-forced 2-opt case is gone); the
-  avoidance test pins a detour around the west hive that never enters it.
-  The ftc converter tests live in `FollowPedroPathTest`.
+- **TargetRoutePlanner:** 10 core unit tests (6 original + midline
+  blocks a cross-field route in auto, the same route is allowed in
+  teleop and stays in-field, a near-wall target is visited at its
+  clamped point, near-wall targets stay within the default 9 in
+  margin). The ordering test pins greedy nearest-first; the hive test
+  pins skip-and-report. The ftc converter tests live in
+  `FollowPedroPathTest`.
+- **WeaverRoutePlanner:** 10 core unit tests (6 original + midline
+  blocks a cross-field route in auto, the same route is allowed in
+  teleop and stays in-field, a near-wall start is tolerated via
+  endpoint relief, a near-wall target is visited at its clamped point
+  with waypoints and control points inside the margin). The ordering
+  test pins the exhaustive optimum (264.7 — brute force for 5 targets,
+  the old Config-forced 2-opt case is gone); the avoidance test pins a
+  detour around the west hive that never enters it. The ftc converter
+  tests live in `FollowPedroPathTest`.
+- **`BiobuzzField`:** 3 core unit tests — the hives are centred on the
+  field centre (70.75 ± 24 in), `allObstacles(false)` has no walls,
+  `allObstacles(true)` adds the midline and still has no walls.
 - **`FollowPedroPath`:** 4 ftc tests — the sequencer result becomes one
   line-leg segment, the smooth result follows the cubic chain (2 segments,
   joint at the first target), and both empty results throw
