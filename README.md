@@ -36,7 +36,7 @@ PathResult leave = new LeaveZoneAlgorithm()
         .calculatePathToLeave(config, start, BiobuzzField.perimeter());
 ```
 
-Obstacles are raw JTS footprints — the algorithms inflate them by the robot's half-diagonal plus 1.0 in of clearance themselves, the same inflation the 20373 `Field` builds. `BiobuzzField` is the season preset: the two hive bases and the four flowers on the 144x144 in field. `FieldPerimeter` carries the field bounds plus a customizable wall buffer (BIOBUZZ defaults to 3.0 in).
+Obstacles are raw JTS footprints — the algorithms inflate them by the robot's half-diagonal plus 1.0 in of clearance themselves, the same inflation the 20373 `Field` builds. `BiobuzzField` is the season preset: the two hive bases and the four flowers on the 141.5x141.5 in field, plus the perimeter walls and (in autonomous) the alliance midline — see `BiobuzzField.allObstacles(auto)`. `FieldPerimeter` carries the field bounds plus a customizable wall buffer (BIOBUZZ defaults to 3.0 in).
 
 ## Usage — ftc (Pedro)
 
@@ -66,30 +66,30 @@ Three planners in `core/.../follow/` (compared in detail in
 ```java
 // IntakeBallPath — balls the camera sees right now, at unknown positions.
 // Detections in, ordered ball waypoints out; the mount and area scale are
-// placeholders until calibrated (see the follow README).
+// placeholders until calibrated (see the follow README). Pass the field's
+// obstacles to drop balls inside a hive or across the midline in auto.
 IntakeBallPath.CameraMount mount = new IntakeBallPath.CameraMount(6.0, 35.0, 0.0, 0.0);
 PathResult balls = IntakeBallPath.generateIntakePath(
-        robotPose, detections, mount, 3, new IntakeBallPath.Tunables());
+        robotPose, detections, mount, 3, new IntakeBallPath.Tunables(),
+        BiobuzzField.allObstacles(true));
 Path ballPath = IntakeBallPedroPath.toPedroPath(balls);
 follower.follow(ballPath);
 
-// TargetRoutePlanner — targets whose field positions are already known.
-// One implementation, either park algorithm: greedy nearest-neighbour
-// ordering, each leg routed by the park algorithm, legs concatenated.
-TargetRouteResult route = TargetRoutePlanner.plan(
-        config, robotPose, targets, BiobuzzField.obstacles());
-follower.follow(TargetRoutePedroPath.toPedroPath(route));
+// TargetRoutePlanner and WeaverRoutePlanner — targets whose field
+// positions are already known, behind one interface: FollowAlgorithm.
+// Greedy park legs, or one smooth Bézier curve with obstacle avoidance
+// and an intake standoff. Walls and the midline are just obstacles:
+// BiobuzzField.allObstacles(true) in auto, (false) in teleop.
+FollowAlgorithm legs = new TargetRoutePlanner(); // A* legs by default; pass a DijkstraParkAlgorithm for lattice legs
+FollowResult route = legs.follow(config, robotPose, targets, BiobuzzField.allObstacles(true));
+follower.follow(FollowPedroPath.toPath(route));
 // route.getUnvisitedTargets() — blocked targets, skipped not dropped
 
-// WeaverRoutePlanner — the same known targets, but one smooth Bézier
-// curve with obstacle avoidance and an intake standoff. A slim
-// reimplementation of Marrow's Weaver algorithm on JTS (MIT,
-// Skeleton-Army/Marrow), not a port.
-WeaverRouteResult woven = WeaverRoutePlanner.plan(
-        config, robotPose, targets, BiobuzzField.obstacles(),
-        new WeaverRoutePlanner.Config().intakeWidthIn(12.0));
-follower.follow(WeaverRoutePedroPath.toPedroPath(woven));
-// woven.getVisitedTargets() / woven.getUnvisitedTargets()
+FollowAlgorithm woven = new WeaverRoutePlanner(4.0, 12.0); // clearance, intake width
+FollowResult smooth = woven.follow(config, robotPose, targets, BiobuzzField.allObstacles(true));
+follower.follow(FollowPedroPath.toPath(smooth));
+// smooth.getVisitedTargets() / smooth.getUnvisitedTargets()
+// smooth.getControlPoints() — the Bézier chain, empty for the leg planner
 ```
 
 `IntakeBallPath` is the redesigned 20373 vision intake planner (not the v1
@@ -107,10 +107,10 @@ visibility-graph avoidance lean on JTS.
 - `BiobuzzField` — `FieldCoordinates` hive bases and flowers, and `Field`'s inflation rule.
 - `ParkPaths` — `Field.transitPath` (single `CompoundCurve` path, tangent heading).
 - `IntakeBallPath` (redesigned) — the 20373 vision-guided pollen intake planner: camera detections → estimated ball positions → score-sequenced waypoints, with the corrected area scale (3.1), explicit `pitchDownDegrees`, lens offset, longest-sequence fallback, and 9 in field clamp. Its Pedro path builder is `IntakeBallPedroPath` (through/adaptive Bézier, not `ParkPaths` — line legs cut corners past balls).
-- `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Its Pedro converter is `TargetRoutePedroPath` (delegates to `ParkPaths`).
-- `WeaverRoutePlanner` — known targets, one smooth Bézier curve: a slim reimplementation of Marrow's Weaver algorithm on JTS (MIT, Skeleton-Army/Marrow) — brute-force ordering to 7 targets, else greedy + 2-opt, intake capture points, visibility-graph avoidance around JTS-buffered obstacles, visited/unvisited results. Its Pedro converter is `WeaverRoutePedroPath`.
+- `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Implements `FollowAlgorithm`; its Pedro converter is `FollowPedroPath` (delegates to `ParkPaths`).
+- `WeaverRoutePlanner` — known targets, one smooth Bézier curve: a slim reimplementation of Marrow's Weaver algorithm on JTS (MIT, Skeleton-Army/Marrow) — brute-force ordering to 7 targets, else greedy + 2-opt, intake capture points, visibility-graph avoidance around JTS-buffered obstacles, visited/unvisited results. Implements `FollowAlgorithm` (clearance / intake width are constructor arguments, no `Config`); its Pedro converter is `FollowPedroPath` (translates the cubic chain).
 
-The A* grid and the Dijkstra lattice assume the 144 in field; threading a field size through `ParkAlgorithm` is a future step, not in 0.1.0. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
+The A* grid and the Dijkstra lattice still assume the 144 in field while the field itself is 141.5x141.5 — threading a field size through `ParkAlgorithm` is a future step, not in 0.1.0. Until it lands, a park leg can plan up to 2.5 in outside the real boundary, and the follow planners' wall obstacles (`BiobuzzField.allObstacles(...)`) are what keep follow routes in-field. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
 
 ## Building
 
