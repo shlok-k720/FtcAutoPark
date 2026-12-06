@@ -101,17 +101,17 @@ BiobuzzField.allObstacles(false) // teleop: hives + flowers (no midline — the 
   in-field points stays in-field — the visibility graph and the park
   legs cannot exit the field on their own; the clamp only corrects
   waypoints that are themselves outside the field or closer than
-  half-width to a wall (the park grid still assumes 144, so a leg can
-  stray up to 2.5 in outside the real boundary). For the smooth
+  half-width to a wall. For the smooth
   planner the control points are clamped too: a Bézier curve is a
   convex combination of its control points, so a chain whose control
   points are all inside the box stays inside it.
-- **The park grid still assumes 144.** `AStarParkAlgorithm` (6 in grid,
-  24 cells per side) and `DijkstraParkAlgorithm` (lattice 18/72/126)
-  were not changed in this refactor — that is a separate fix to their
-  tested grid code. Until it lands, a park leg can plan up to 2.5 in
-  outside the real 141.5 boundary; the follow planners' field clamp
-  corrects that.
+- **The park grid tiles the real 141.5 in field.** `AStarParkAlgorithm`
+  (24 cells per side, each 141.5 / 24 ≈ 5.90 in) and
+  `DijkstraParkAlgorithm` (lattice 18 / 70.75 / 123.5) are built for
+  141.5, so a park leg no longer plans outside the real boundary. The
+  field size is still a constant in each algorithm rather than a
+  parameter threaded through `ParkAlgorithm` — a different field would
+  need the size passed in.
 
 ## Why `Tunables` stays and `Config` is gone
 

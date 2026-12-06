@@ -22,7 +22,7 @@ Waypoint start = new Waypoint(24.0, 72.0, 0.0);
 Waypoint end = new Waypoint(120.0, 72.0, 0.0);
 Obstacle[] obstacles = BiobuzzField.obstacles();
 
-// A* over a 6 in cell grid (the 20373 park algorithm).
+// A* over a 24x24 cell grid (the 20373 park algorithm).
 PathResult astar = new AStarParkAlgorithm().calculatePathToPark(config, start, end, obstacles);
 // Dijkstra over a visibility graph on a 3x3 lattice (the algorithm A* replaced).
 PathResult dijkstra = new DijkstraParkAlgorithm().calculatePathToPark(config, start, end, obstacles);
@@ -102,7 +102,7 @@ visibility-graph avoidance lean on JTS.
 ## What is ported from the 20373 codebase
 
 - `AStarParkAlgorithm` — `AStarPathfinder` (grid A*, octile heuristic, line-of-sight verified legs, string-pulling smoothing).
-- `DijkstraParkAlgorithm` — the old `DijkstraPathfinder` (visibility graph over start, goal, and the 18/72/126 lattice; obstacle corners deliberately not nodes).
+- `DijkstraParkAlgorithm` — the old `DijkstraPathfinder` (visibility graph over start, goal, and the 18/70.75/123.5 lattice; obstacle corners deliberately not nodes).
 - `LeaveZoneAlgorithm` — `LeaveZone` (clamp the centre into the clear region; heading preserved).
 - `BiobuzzField` — `FieldCoordinates` hive bases and flowers, and `Field`'s inflation rule.
 - `ParkPaths` — `Field.transitPath` (single `CompoundCurve` path, tangent heading).
@@ -110,7 +110,7 @@ visibility-graph avoidance lean on JTS.
 - `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Implements `FollowAlgorithm`; its Pedro converter is `FollowPedroPath` (delegates to `ParkPaths`).
 - `WeaverRoutePlanner` — known targets, one smooth Bézier curve: a slim reimplementation of Marrow's Weaver algorithm on JTS (MIT, Skeleton-Army/Marrow) — brute-force ordering to 7 targets, else greedy + 2-opt, intake capture points, visibility-graph avoidance around JTS-buffered obstacles, visited/unvisited results. Implements `FollowAlgorithm` (clearance / intake width are constructor arguments, no `Config`); its Pedro converter is `FollowPedroPath` (translates the cubic chain).
 
-The A* grid and the Dijkstra lattice still assume the 144 in field while the field itself is 141.5x141.5 — threading a field size through `ParkAlgorithm` is a future step, not in 0.1.0. Until it lands, a park leg can plan up to 2.5 in outside the real boundary, and the follow planners' field clamp is what keeps follow routes in-field. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
+The A* grid (24 cells per side, each 141.5 / 24 ≈ 5.90 in) and the Dijkstra lattice (18 / 70.75 / 123.5) are built for the real 141.5x141.5 field, so a park leg no longer plans outside the boundary. Threading a field size through `ParkAlgorithm` is still a future step, not in 0.1.0 — the size is a constant in each algorithm. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
 
 ## Building
 
