@@ -2,6 +2,7 @@ package com.rmsftc.autopark.sample;
 
 import com.rmsftc.autopark.leave.FieldPerimeter;
 import com.rmsftc.autopark.util.Obstacle;
+import com.rmsftc.autopark.util.ParkZone;
 
 /**
  * The BIOBUZZ season field, as the 20373 codebase models it.
@@ -12,15 +13,16 @@ import com.rmsftc.autopark.util.Obstacle;
  * middle of the field and the four flowers flush against the perimeter
  * walls.
  *
- * <p>Field-size note: the 20373 {@code FieldCoordinates} still models the
- * field as 144x144 ({@code Constants.Field.SIZE_IN = 144.0}), while the
- * real field is 141.5x141.5. This class uses the real 141.5. The flowers
- * sit flush against the walls, so the north and east flowers moved with
- * the boundary (their far edge is 141.5, their near edge 136.6 — the
- * 4.9 in depth from {@code FieldCoordinates} is unchanged); the west
- * and south flowers are unchanged. The hives are centred on the field
- * centre (70.75 ± 24 in: west 43.75–49.75, east 91.75–97.75, y 50–94),
- * per Shlok — in the 144 frame the wall-based and centre-based rules
+ * <p>Field-size note: the 20373 {@code FieldCoordinates} migrated
+ * from 144x144 to the real 141.5x141.5 field on Dec 5, 2026
+ * (6e9ff80), so {@code Constants.Field.SIZE_IN = 141.5} there too,
+ * and this class matches it. The flowers sit flush against the
+ * walls, so the north and east flowers moved with the boundary
+ * (their far edge is 141.5, their near edge 136.6 — the 4.9 in depth
+ * from {@code FieldCoordinates} is unchanged); the west and south
+ * flowers are unchanged. The hives are centred on the field centre
+ * (70.75 ± 24 in: west 43.75–49.75, east 91.75–97.75, y 50–94), per
+ * Shlok — in the 144 frame the wall-based and centre-based rules
  * agreed, in the 141.5 frame they diverge by 1.25 in and the centre
  * rule wins.
  *
@@ -42,11 +44,12 @@ public final class BiobuzzField {
 
     /** The midline between the alliances: the vertical line x = 70.75,
      * halfway across the field. Verified from the 20373 codebase: the
-     * red hive goals sit west (x 60) and the blue ones east (x 84), the
-     * red loading zone is west (x 0–12) and the blue one east (x
-     * 132–144), and a {@code PathPoses} comment says the under-hive
-     * corridor "stays west of the x=72 midpoint" — the alliances split
-     * west/east, so the midline is vertical. */
+     * red hive goals sit west (x 58.75) and the blue ones east (x 82.75), the
+     * red loading zone is west (x 0–12, y 96–120) and the blue one east
+     * (x 129.5–141.5, y 21.5–45.5 — the 141.5-frame point-mirror; see
+     * {@link #blueLoadingZone()}), and a {@code PathPoses} comment says
+     * the under-hive corridor "stays west of the x=70.75 midpoint" — the
+     * alliances split west/east, so the midline is vertical. */
     public static final double MIDLINE_X_INCHES = FIELD_SIZE_INCHES / 2.0;
 
     private BiobuzzField() {
@@ -85,6 +88,33 @@ public final class BiobuzzField {
     public static Obstacle midline() {
         return Obstacle.rect(MIDLINE_X_INCHES - 0.5, 0.0,
                 MIDLINE_X_INCHES + 0.5, FIELD_SIZE_INCHES);
+    }
+
+    /**
+     * The red loading zone: x 0–12, y 96–120 (12x24, west-wall
+     * anchored), from the 20373 {@code FieldCoordinates}. Unchanged
+     * between the 144 and 141.5 frames — the west wall is the anchor
+     * in both. Open question from the 141.5 migration: whether y
+     * 96–120 is south- or north-anchored; it affects blue equally,
+     * by mirror.
+     */
+    public static ParkZone redLoadingZone() {
+        return new ParkZone(0.0, 96.0, 12.0, 120.0);
+    }
+
+    /**
+     * The blue loading zone: the point-mirror of red in the real
+     * 141.5 frame — (141.5 − x, 141.5 − y) — x 129.5–141.5, y
+     * 21.5–45.5, the same 12x24 as red. This matches the live 20373
+     * code exactly: the Dec 5, 2026 migration (6e9ff80) updated
+     * {@code FieldCoordinates.blueLoadingZone()} from the 144-frame
+     * literals (x-min 132, y 24–48) to this mirror, so there is no
+     * discrepancy between this preset and the robot code. If the
+     * team re-anchors blue in the robot code, this preset follows
+     * the robot code, not the other way round.
+     */
+    public static ParkZone blueLoadingZone() {
+        return new ParkZone(129.5, 21.5, FIELD_SIZE_INCHES, 45.5);
     }
 
     /** Everything a follow route has to avoid: hives, flowers, and —

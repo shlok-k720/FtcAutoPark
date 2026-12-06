@@ -38,25 +38,68 @@ PathResult leave = new LeaveZoneAlgorithm()
 
 Obstacles are raw JTS footprints — the algorithms inflate them by the robot's half-diagonal plus 1.0 in of clearance themselves, the same inflation the 20373 `Field` builds. `BiobuzzField` is the season preset: the two hive bases and the four flowers on the 141.5x141.5 in field, plus (in autonomous) the alliance midline — see `BiobuzzField.allObstacles(auto)`. The perimeter is a bounds, not an obstacle: the follow planners clamp the route inside it. `FieldPerimeter` carries the field bounds plus a customizable wall buffer (BIOBUZZ defaults to 3.0 in).
 
+```java
+// Zone targeting (core): the park target inside a loading zone.
+ParkZone red = BiobuzzField.redLoadingZone(); // x 0-12, y 96-120
+Waypoint target = red.parkTarget(config, start, 3.0); // innerVal 3 in, heading 0
+// Blue is the point-mirror in the 141.5 frame: x 129.5-141.5, y 21.5-45.5.
+ParkZone blue = BiobuzzField.blueLoadingZone();
+```
+
 ## Usage — ftc (Pedro)
+
+Poses in, paths out: the ftc module speaks Pedro `Pose` everywhere
+it can. `AutoPark` is the facade to use — see below. The older static
+helpers (`BiobuzzPark`, `ParkPaths`, `FollowPedroPath`,
+`IntakeBallPedroPath`) still take core `Waypoint`s / core result types;
+converting them to `Pose` is the next pass, not this one.
 
 ```java
 // A* park path on the BIOBUZZ field, as a single Pedro path. Follow it
 // with your own Follower (built from your Localizer, Drivetrain,
 // Algorithm); atParametricEnd() is the team's park completion check.
-Path path = BiobuzzPark.parkPath(config, start, end);
-follower.follow(path);
+AutoPark park = AutoPark.biobuzz(() -> currentPose, config);
+Path toPark = park.parkPath(new Pose(120.0, 72.0, 0.0));
+follower.follow(toPark);
+// Or park into the loading zone (innerVal 3 in — the 20373 starting value):
+Path toZone = park.parkPathToZone(BiobuzzField.redLoadingZone(), 3.0);
+follower.follow(toZone);
 // Or leave instead:
-Path leave = BiobuzzPark.leavePath(config, start);
+Path leave = park.leavePath();
 follower.follow(leave);
-
-// The pieces, if you want them separately:
-Pose pedroPose = PoseConversions.toPedro(waypoint);
-Waypoint waypoint = PoseConversions.toWaypoint(pedroPose);
-Path path = ParkPaths.toPedroPath(pathResult.getPath()); // one segment, tangent heading
 ```
 
 `ParkPaths.toPedroPath` mirrors the team's `Field.transitPath`: one path over a `CompoundCurve` of straight legs, so the follower decelerates once globally instead of braking at every corner, with tangent heading by default (pass your own `Interpolator` for anything else). `BiobuzzPark` throws `NoRouteException` when there is no route (or nothing to leave).
+
+## Usage — AutoPark (path-only facade)
+
+`AutoPark` is the instance version of the above: it holds the config, algorithms, obstacles, perimeter and a pose supplier, and builds Pedro paths from the current pose. It is path-only — it never drives. Follow the returned path with your own Follower; `atParametricEnd()` is the team's park completion check.
+
+```java
+AutoPark park = AutoPark.biobuzz(() -> currentPose, config); // A* + LeaveZone + TargetRoutePlanner, BIOBUZZ field
+Path toPark = park.parkPath(new Pose(120.0, 72.0, 0.0));
+Path toParkDijkstra = park.parkPath(new Pose(120.0, 72.0, 0.0), new DijkstraParkAlgorithm());
+Path leave = park.leavePath();
+Path route = park.routePath(targets); // unreachable targets are reported, not dropped
+follower.follow(toPark);
+```
+
+The pose results are available for inspection before conversion (`parkPoses(end)`, `leavePoses()`, `routeResult(targets)`), and `park.getLastUnvisitedTargets()` / `getLastVisitedTargets()` expose the last route's targets even when the conversion throws. `park.intakePath(poses)` converts a pose list to a smooth Pedro path; ball estimation stays in `IntakeBallPath` — there is no detections-based overload here. `BiobuzzPark` stays as-is as the static helpers; `AutoPark` is the facade over the same converters (`ParkPaths`, `FollowPedroPath`, `IntakeBallPedroPath`).
+
+Zone targeting — `innerVal` is back, as `parkPathToZone(zone, innerVal)`:
+
+```java
+// Into the red loading zone, trailing face 3 in inside the boundary
+// (the 20373 starting value — Robot.moveToParkZone uses 3,
+// "TODO TUNE INNER VAL", was 8).
+Path toZone = park.parkPathToZone(BiobuzzField.redLoadingZone(), 3.0);
+Path toZoneDijkstra = park.parkPathToZone(BiobuzzField.blueLoadingZone(), 3.0,
+        new DijkstraParkAlgorithm());
+// Or just the target, without a path (heading 0, wall-clamped):
+Pose target = park.parkTarget(BiobuzzField.redLoadingZone(), 3.0);
+```
+
+The target is the closest boundary point plus the inward direction (toward the zone centroid) times (`innerVal` + body extent), capped at the centroid and wall-clamped to the 141.5 in field — the 20373 `Field.generatePathToLoadingZoneShortest` math, ported as core `ParkZone`. The target is an exact port, but the route to it is this library's own planner (A* by default), not 20373's clearance-checked transit path, so the two do not produce identical paths. If the robot already overlaps the zone there is no path: `parkTarget` / `parkPathToZone` throw `NoRouteException`. The blue zone is the point-mirror of red in the 141.5 frame (x 129.5–141.5, y 21.5–45.5), matching the live 20373 code exactly (Dec 5, 2026 migration, 6e9ff80); see `BiobuzzField.blueLoadingZone()`. The old `generatePathToPark(double innerVal)` stays dropped: a bare double never had a zone to aim at, and the zone is now an explicit argument.
 
 ## Usage — follow (target following)
 
@@ -105,6 +148,7 @@ visibility-graph avoidance lean on JTS.
 - `DijkstraParkAlgorithm` — the old `DijkstraPathfinder` (visibility graph over start, goal, and the 18/70.75/123.5 lattice; obstacle corners deliberately not nodes).
 - `LeaveZoneAlgorithm` — `LeaveZone` (clamp the centre into the clear region; heading preserved).
 - `BiobuzzField` — `FieldCoordinates` hive bases and flowers, and `Field`'s inflation rule.
+- `ParkZone` — `Field.generatePathToLoadingZoneShortest`: the park target inside an axis-aligned zone (closest boundary point + inward direction × (`innerVal` + body extent), capped at the centroid, wall-clamped to the 141.5 in field, end heading 0; already-overlapping throws). `BiobuzzField.redLoadingZone()` / `blueLoadingZone()` are the BIOBUZZ presets — red x 0–12, y 96–120; blue its point-mirror in the 141.5 frame, x 129.5–141.5, y 21.5–45.5, matching the live 20373 code (see `BiobuzzField.blueLoadingZone()`).
 - `ParkPaths` — `Field.transitPath` (single `CompoundCurve` path, tangent heading).
 - `IntakeBallPath` (redesigned) — the 20373 vision-guided pollen intake planner: camera detections → estimated ball positions → score-sequenced waypoints, with the corrected area scale (3.1), explicit `pitchDownDegrees`, lens offset, longest-sequence fallback, and 9 in field clamp. Its Pedro path builder is `IntakeBallPedroPath` (through/adaptive Bézier, not `ParkPaths` — line legs cut corners past balls).
 - `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Implements `FollowAlgorithm`; its Pedro converter is `FollowPedroPath` (delegates to `ParkPaths`).
