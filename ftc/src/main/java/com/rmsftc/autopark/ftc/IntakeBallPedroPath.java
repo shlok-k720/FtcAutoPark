@@ -1,7 +1,6 @@
 package com.rmsftc.autopark.ftc;
 
 import com.rmsftc.autopark.follow.IntakeBallPath;
-import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.Waypoint;
 
 import com.pedropathing.api.Paths;
@@ -16,13 +15,15 @@ import java.util.List;
 
 /**
  * FTC/Pedro half of the vision-guided pollen intake: builds the smooth Pedro
- * {@link Path} the follower drives from the core {@link PathResult} produced
- * by {@link IntakeBallPath#generateIntakePath}. The redesign's
+ * {@link Path} the follower drives from a pose list — the robot pose
+ * followed by the ordered ball poses, as {@link IntakeBallPath} produces
+ * them (convert a core result with
+ * {@code PoseConversions.toPedro(result.getPath())}). The redesign's
  * through/adaptive Bézier logic lives here — it needs Pedro types — while
  * all estimation and sequencing stays in the Pedro-free core.
  *
  * <p>Where {@link ParkPaths} fits and where it doesn't: {@code ParkPaths}
- * joins the waypoints with straight line-of-sight legs
+ * joins the poses with straight line-of-sight legs
  * ({@code Paths.line(...)} per leg, one {@link CompoundCurve}), which is the
  * right shape for park transit — corners are fine there, and the single
  * segment still brakes only once, at the end. It does not fit the intake
@@ -33,7 +34,7 @@ import java.util.List;
  * curve gate:
  * <ul>
  *   <li>Gentle, evenly-spaced geometry: one interpolating Bézier through
- *   every waypoint ({@code Paths.through(...)}), which passes exactly
+ *   every pose ({@code Paths.through(...)}), which passes exactly
  *   through each ball pose.</li>
  *   <li>Sharp or unevenly-spaced geometry: explicit cubic Bézier segments
  *   with smoothed tangents and turn-shrunk handles, joined as one
@@ -55,25 +56,27 @@ public final class IntakeBallPedroPath {
     private IntakeBallPedroPath() {
     }
 
-    /** Core result -> a single smooth Pedro path with tangent heading, using default tunables. */
-    public static Path toPedroPath(PathResult result) {
-        return toPedroPath(result, new IntakeBallPath.Tunables());
+    /** Pose list -> a single smooth Pedro path with tangent heading, using default tunables. */
+    public static Path toPedroPath(List<Pose> poses) {
+        return toPedroPath(poses, new IntakeBallPath.Tunables());
     }
 
     /**
-     * Core result -> a single smooth Pedro path with tangent heading.
+     * Pose list -> a single smooth Pedro path with tangent heading.
      *
-     * @throws IllegalArgumentException if the result is null or has fewer than 2 waypoints.
+     * @throws IllegalArgumentException if the list is null or has fewer than 2 poses.
      */
-    public static Path toPedroPath(PathResult result, IntakeBallPath.Tunables tunables) {
-        if (result == null || result.getPath() == null || result.getPath().size() < 2) {
+    public static Path toPedroPath(List<Pose> poses, IntakeBallPath.Tunables tunables) {
+        if (poses == null || poses.size() < 2) {
             throw new IllegalArgumentException(
-                    "A Pedro intake path needs at least 2 waypoints, got "
-                            + (result == null || result.getPath() == null ? 0 : result.getPath().size()));
+                    "A Pedro intake path needs at least 2 poses, got "
+                            + (poses == null ? 0 : poses.size()));
         }
         if (tunables == null) tunables = new IntakeBallPath.Tunables();
-        List<Pose> poses = PoseConversions.toPedro(result.getPath());
-        if (shouldUseThroughPath(result.getPath(), tunables)) {
+        // The curve gate measures x/y geometry only, so it runs on the
+        // Waypoint form; the builders take the Poses.
+        List<Waypoint> waypoints = PoseConversions.toWaypoints(poses);
+        if (shouldUseThroughPath(waypoints, tunables)) {
             return buildThroughPath(poses);
         }
         return buildAdaptiveHandlePath(poses, tunables);

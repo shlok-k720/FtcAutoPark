@@ -37,6 +37,15 @@ import java.util.List;
  * <p>Replaces the two converters it merges ({@code TargetRoutePedroPath},
  * {@code WeaverRoutePedroPath}); the single {@link FollowResult} type
  * carries both shapes.
+ *
+ * <p>There is deliberately no Pose-based overload here. A plain pose
+ * list is exactly what {@link ParkPaths#toPedroPath} converts, so a
+ * {@code toPath(List<Pose>)} would only duplicate it; and the cubic
+ * chain only exists inside a {@link FollowResult}, whose visited and
+ * unvisited targets {@code AutoPark} already re-exposes as Poses
+ * ({@code getLastVisitedTargets()} / {@code getLastUnvisitedTargets()}).
+ * {@link FollowResult} itself stays a core type — its waypoint and
+ * control-point lists are Waypoints, as the core is Pedro-free.
  */
 public final class FollowPedroPath {
 
@@ -60,7 +69,7 @@ public final class FollowPedroPath {
             throw new NoRouteException(
                     "No route to follow: the route has " + result.getPath().size() + " waypoint(s)");
         }
-        return ParkPaths.toPedroPath(result.getPath());
+        return ParkPaths.toPedroPath(PoseConversions.toPedro(result.getPath()));
     }
 
     private static Path toBezierPath(List<Waypoint> controlPoints) {

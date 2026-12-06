@@ -2,8 +2,6 @@ package com.rmsftc.autopark.ftc;
 
 import com.rmsftc.autopark.algorithms.DijkstraParkAlgorithm;
 import com.rmsftc.autopark.util.RobotConfig;
-import com.rmsftc.autopark.util.Waypoint;
-
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 
@@ -25,8 +23,8 @@ class BiobuzzParkTest {
     @Test
     void parkPathGardenToLoading() {
         RobotConfig config = robot17();
-        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
-        Waypoint end = new Waypoint(120.0, 72.0, 0.0);
+        Pose start = new Pose(24.0, 72.0, 0.0);
+        Pose end = new Pose(120.0, 72.0, 0.0);
 
         Path path = BiobuzzPark.parkPath(config, start, end);
 
@@ -42,8 +40,8 @@ class BiobuzzParkTest {
     @Test
     void parkPathWithDijkstra() {
         RobotConfig config = robot17();
-        Waypoint start = new Waypoint(24.0, 72.0, 0.0);
-        Waypoint end = new Waypoint(120.0, 72.0, 0.0);
+        Pose start = new Pose(24.0, 72.0, 0.0);
+        Pose end = new Pose(120.0, 72.0, 0.0);
 
         Path path = BiobuzzPark.parkPath(config, start, end, new DijkstraParkAlgorithm());
 
@@ -56,8 +54,8 @@ class BiobuzzParkTest {
     void parkPathTrappedThrows() {
         RobotConfig config = robot17();
         // Start pose inside the west hive base.
-        Waypoint start = new Waypoint(48.0, 72.0, 0.0);
-        Waypoint end = new Waypoint(120.0, 72.0, 0.0);
+        Pose start = new Pose(48.0, 72.0, 0.0);
+        Pose end = new Pose(120.0, 72.0, 0.0);
 
         assertThrows(NoRouteException.class, () -> BiobuzzPark.parkPath(config, start, end));
     }
@@ -65,7 +63,7 @@ class BiobuzzParkTest {
     @Test
     void leavePathFromWall() {
         RobotConfig config = robot17();
-        Waypoint start = new Waypoint(5.0, 72.0, 0.3);
+        Pose start = new Pose(5.0, 72.0, 0.3);
 
         Path path = BiobuzzPark.leavePath(config, start);
 
@@ -81,7 +79,7 @@ class BiobuzzParkTest {
     @Test
     void leavePathAlreadyClearThrows() {
         RobotConfig config = robot17();
-        Waypoint start = new Waypoint(72.0, 72.0, 0.0);
+        Pose start = new Pose(72.0, 72.0, 0.0);
 
         assertThrows(NoRouteException.class, () -> BiobuzzPark.leavePath(config, start));
     }

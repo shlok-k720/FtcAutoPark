@@ -5,7 +5,6 @@ import com.rmsftc.autopark.follow.IntakeBallPath;
 import com.rmsftc.autopark.follow.IntakeBallPath.CameraMount;
 import com.rmsftc.autopark.follow.IntakeBallPath.Tunables;
 import com.rmsftc.autopark.util.PathResult;
-import com.rmsftc.autopark.util.SimplePathResult;
 import com.rmsftc.autopark.util.Waypoint;
 
 import com.pedropathing.math.Pose;
@@ -27,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Tests for {@link IntakeBallPedroPath}: the through/adaptive Bézier
  * builders ported from the redesign's {@code IntakeBallPathTest}
- * (path-strategy test) plus the end-to-end core-result -> Pedro path checks.
+ * (path-strategy test) plus the end-to-end pose-list -> Pedro path checks.
  */
 class IntakeBallPedroPathTest {
     private static final double EPS = 1e-6;
@@ -122,10 +121,10 @@ class IntakeBallPedroPathTest {
     }
 
     @Test
-    void builtPathStartsAndEndsAtTheResultWaypointsAndIsASingleSegment() {
+    void builtPathStartsAndEndsAtTheResultPosesAndIsASingleSegment() {
         // Gentle geometry: the through branch runs.
-        PathResult gentle = SimplePathResult.of(waypoints(0.0, 0.0, 10.0, 0.0, 20.0, 2.0));
-        Path gentlePath = IntakeBallPedroPath.toPedroPath(gentle, tunables());
+        Path gentlePath = IntakeBallPedroPath.toPedroPath(
+                poses(0.0, 0.0, 10.0, 0.0, 20.0, 2.0), tunables());
         assertNotNull(gentlePath);
         assertEquals(1, gentlePath.getSegments().size());
         assertEquals(0.0, gentlePath.get(0.0).x(), EPS);
@@ -134,8 +133,8 @@ class IntakeBallPedroPathTest {
         assertEquals(2.0, gentlePath.endPose().y(), EPS);
 
         // Sharp geometry: the adaptive branch runs, still one segment.
-        PathResult sharp = SimplePathResult.of(waypoints(0.0, 0.0, 10.0, 0.0, 10.0, 10.0));
-        Path sharpPath = IntakeBallPedroPath.toPedroPath(sharp, tunables());
+        Path sharpPath = IntakeBallPedroPath.toPedroPath(
+                poses(0.0, 0.0, 10.0, 0.0, 10.0, 10.0), tunables());
         assertNotNull(sharpPath);
         assertEquals(1, sharpPath.getSegments().size());
         assertEquals(0.0, sharpPath.get(0.0).x(), EPS);
@@ -154,7 +153,8 @@ class IntakeBallPedroPathTest {
                 detection(90, 36, -5, -20));
         PathResult result = IntakeBallPath.generateIntakePath(robot, detections, intakeMount(), 2, tunables());
         assertFalse(result.getPath().isEmpty());
-        Path path = IntakeBallPedroPath.toPedroPath(result, tunables());
+        Path path = IntakeBallPedroPath.toPedroPath(
+                PoseConversions.toPedro(result.getPath()), tunables());
         assertNotNull(path);
         // One segment: Foresight brakes once, at the final endpoint.
         assertEquals(1, path.getSegments().size());
@@ -169,13 +169,12 @@ class IntakeBallPedroPathTest {
     }
 
     @Test
-    void emptyOrSingleWaypointResultThrows() {
+    void emptyOrSinglePoseThrows() {
         assertThrows(IllegalArgumentException.class, () ->
-                IntakeBallPedroPath.toPedroPath(SimplePathResult.empty(), tunables()));
+                IntakeBallPedroPath.toPedroPath(Collections.emptyList(), tunables()));
         assertThrows(IllegalArgumentException.class, () ->
                 IntakeBallPedroPath.toPedroPath(
-                        SimplePathResult.of(Collections.singletonList(new Waypoint(24.0, 24.0, 0.0))),
-                        tunables()));
+                        Collections.singletonList(new Pose(24.0, 24.0)), tunables()));
         assertThrows(IllegalArgumentException.class, () ->
                 IntakeBallPedroPath.toPedroPath(null, tunables()));
     }

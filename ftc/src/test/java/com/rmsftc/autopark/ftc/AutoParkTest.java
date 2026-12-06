@@ -58,10 +58,8 @@ class AutoParkTest {
 
         Path actual = AutoPark.biobuzz(() -> start, config)
                 .parkPath(end, new DijkstraParkAlgorithm());
-        // BiobuzzPark still takes core Waypoints (the follow-up
-        // conversion); the end poses must agree across the boundary.
-        Path expected = BiobuzzPark.parkPath(config,
-                PoseConversions.toWaypoint(start), PoseConversions.toWaypoint(end),
+        // Same algorithm through the static helper: the end poses must agree.
+        Path expected = BiobuzzPark.parkPath(config, start, end,
                 new DijkstraParkAlgorithm());
 
         assertEquals(expected.endPose().x(), actual.endPose().x(), 1e-9);

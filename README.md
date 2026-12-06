@@ -48,11 +48,14 @@ ParkZone blue = BiobuzzField.blueLoadingZone();
 
 ## Usage — ftc (Pedro)
 
-Poses in, paths out: the ftc module speaks Pedro `Pose` everywhere
-it can. `AutoPark` is the facade to use — see below. The older static
-helpers (`BiobuzzPark`, `ParkPaths`, `FollowPedroPath`,
-`IntakeBallPedroPath`) still take core `Waypoint`s / core result types;
-converting them to `Pose` is the next pass, not this one.
+Poses in, paths out: the ftc module speaks Pedro `Pose` everywhere.
+`AutoPark` is the facade to use — see below. The static helpers are
+Pose-clean too (`BiobuzzPark`, `ParkPaths`, `IntakeBallPedroPath` take
+`Pose`s / pose lists); the one core-typed entry point left is
+`FollowPedroPath.toPath(FollowResult)` — by design, since a plain pose
+list is `ParkPaths.toPedroPath` and the cubic chain only exists inside
+a `FollowResult`, whose visited/unvisited targets `AutoPark` re-exposes
+as Poses.
 
 ```java
 // A* park path on the BIOBUZZ field, as a single Pedro path. Follow it
@@ -115,7 +118,8 @@ IntakeBallPath.CameraMount mount = new IntakeBallPath.CameraMount(6.0, 35.0, 0.0
 PathResult balls = IntakeBallPath.generateIntakePath(
         robotPose, detections, mount, 3, new IntakeBallPath.Tunables(),
         BiobuzzField.allObstacles(true));
-Path ballPath = IntakeBallPedroPath.toPedroPath(balls);
+Path ballPath = IntakeBallPedroPath.toPedroPath(
+        PoseConversions.toPedro(balls.getPath()));
 follower.follow(ballPath);
 
 // TargetRoutePlanner and WeaverRoutePlanner — targets whose field

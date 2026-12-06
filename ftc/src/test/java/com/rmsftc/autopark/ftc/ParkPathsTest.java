@@ -1,7 +1,5 @@
 package com.rmsftc.autopark.ftc;
 
-import com.rmsftc.autopark.util.Waypoint;
-
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 
@@ -19,13 +17,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ParkPathsTest {
 
     @Test
-    void threeWaypointsBecomeOnePath() {
-        List<Waypoint> waypoints = Arrays.asList(
-                new Waypoint(24.0, 24.0, 0.0),
-                new Waypoint(72.0, 72.0, 0.0),
-                new Waypoint(120.0, 120.0, 0.0));
+    void threePosesBecomeOnePath() {
+        List<Pose> poses = Arrays.asList(
+                new Pose(24.0, 24.0, 0.0),
+                new Pose(72.0, 72.0, 0.0),
+                new Pose(120.0, 120.0, 0.0));
 
-        Path path = ParkPaths.toPedroPath(waypoints);
+        Path path = ParkPaths.toPedroPath(poses);
 
         // One segment: the CompoundCurve of lines is a single path, so the
         // follower decelerates once, globally.
@@ -41,12 +39,12 @@ class ParkPathsTest {
     }
 
     @Test
-    void twoWaypointsBecomeOneLine() {
-        List<Waypoint> waypoints = Arrays.asList(
-                new Waypoint(24.0, 72.0, 0.0),
-                new Waypoint(120.0, 72.0, 0.0));
+    void twoPosesBecomeOneLine() {
+        List<Pose> poses = Arrays.asList(
+                new Pose(24.0, 72.0, 0.0),
+                new Pose(120.0, 72.0, 0.0));
 
-        Path path = ParkPaths.toPedroPath(waypoints);
+        Path path = ParkPaths.toPedroPath(poses);
 
         assertEquals(1, path.getSegments().size());
         assertEquals(0.0, path.heading(0.0), 1e-9);
@@ -54,9 +52,9 @@ class ParkPathsTest {
     }
 
     @Test
-    void fewerThanTwoWaypointsThrows() {
+    void fewerThanTwoPosesThrows() {
         assertThrows(IllegalArgumentException.class, () ->
-                ParkPaths.toPedroPath(Collections.singletonList(new Waypoint(24.0, 24.0, 0.0))));
+                ParkPaths.toPedroPath(Collections.singletonList(new Pose(24.0, 24.0, 0.0))));
         assertThrows(IllegalArgumentException.class, () ->
                 ParkPaths.toPedroPath(Collections.emptyList()));
     }

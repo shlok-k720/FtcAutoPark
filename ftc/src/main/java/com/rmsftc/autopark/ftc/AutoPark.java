@@ -14,7 +14,6 @@ import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.ParkZone;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.RobotConfig;
-import com.rmsftc.autopark.util.SimplePathResult;
 import com.rmsftc.autopark.util.Waypoint;
 
 import com.pedropathing.math.Pose;
@@ -78,15 +77,16 @@ import java.util.function.Supplier;
  * this class rethrows it as {@link NoRouteException} ("Robot already
  * overlaps the loading zone; no park path is required").
  *
- * <p>Two seams remain, both inside core result types rather than in
- * this class's own signatures: {@link #routeResult} and
+ * <p>One seam remains, inside a core result type rather than in this
+ * class's own signatures: {@link #routeResult} and
  * {@link #getLastRoute()} return the core {@link FollowResult}, whose
  * visited/unvisited lists are Waypoints — the {@code getLast*}
- * accessors below re-expose them as Poses. Converting
- * {@code BiobuzzPark}, {@code ParkPaths}, {@code FollowPedroPath} and
- * {@code IntakeBallPedroPath} to Pose is the follow-up; they still
- * take Waypoints / core result types, and this class converts to them
- * internally.
+ * accessors below re-expose them as Poses. {@code FollowPedroPath}
+ * takes that result type on purpose (a plain pose list is
+ * {@code ParkPaths.toPedroPath}; the cubic chain only exists inside a
+ * {@code FollowResult}), and the rest of the ftc converters —
+ * {@code BiobuzzPark}, {@code ParkPaths}, {@code IntakeBallPedroPath} —
+ * are Pose-clean now.
  *
  * <p>Dropped / renamed in this pass. {@code
  * generatePathToPark(double innerVal)} stays dropped — superseded by
@@ -179,7 +179,7 @@ public class AutoPark {
      * @throws NoRouteException when the planner returns fewer than 2 waypoints.
      */
     public Path parkPath(Pose start, Pose end, ParkAlgorithm algorithm) {
-        return ParkPaths.toPedroPath(parkCore(start, end, algorithm).getPath());
+        return ParkPaths.toPedroPath(parkPoses(start, end, algorithm));
     }
 
     /** Park poses from the current pose to {@code end} (A* by default). */
@@ -300,7 +300,7 @@ public class AutoPark {
      * @throws NoRouteException when the robot is already clear and there is nothing to leave.
      */
     public Path leavePath(Pose start) {
-        return ParkPaths.toPedroPath(leaveCore(start).getPath());
+        return ParkPaths.toPedroPath(leavePoses(start));
     }
 
     /** Leave poses from the current pose, via the leave algorithm. */
@@ -414,7 +414,6 @@ public class AutoPark {
             throw new NoRouteException("No intake route: got "
                     + (waypoints == null ? 0 : waypoints.size()) + " pose(s)");
         }
-        return IntakeBallPedroPath.toPedroPath(
-                SimplePathResult.of(PoseConversions.toWaypoints(waypoints)), tunables);
+        return IntakeBallPedroPath.toPedroPath(waypoints, tunables);
     }
 }
