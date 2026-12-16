@@ -1,5 +1,6 @@
 package com.rmsftc.autopark.algorithms;
 
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.RobotConfig;
@@ -71,6 +72,10 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
                                           Obstacle[] obstacles) {
         Geometry forbiddenSpace = PathfinderSupport.forbiddenSpace(obstacles, config, clearanceIn);
         List<Waypoint> path = findPath(start, end, forbiddenSpace);
+        if (!path.isEmpty()) {
+            Log.debug("DijkstraParkAlgorithm", "park route " + start + " -> " + end
+                    + ": " + path.size() + " waypoint(s)");
+        }
         return SimplePathResult.of(path);
     }
 
@@ -115,8 +120,14 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
         Coordinate startCoord = new Coordinate(start.x, start.y);
         Coordinate endCoord = new Coordinate(end.x, end.y);
         if (forbiddenSpace != null && !forbiddenSpace.isEmpty()) {
-            if (forbiddenSpace.contains(forbiddenSpace.getFactory().createPoint(startCoord))
-                    || forbiddenSpace.contains(forbiddenSpace.getFactory().createPoint(endCoord))) {
+            boolean startBlocked = forbiddenSpace.contains(
+                    forbiddenSpace.getFactory().createPoint(startCoord));
+            boolean endBlocked = forbiddenSpace.contains(
+                    forbiddenSpace.getFactory().createPoint(endCoord));
+            if (startBlocked || endBlocked) {
+                Log.warn("DijkstraParkAlgorithm", "no park route " + start + " -> " + end
+                        + ": " + (startBlocked ? "start" : "end")
+                        + " is inside an inflated obstacle");
                 return Collections.emptyList();
             }
         }
@@ -198,7 +209,10 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
 
         // 4. Reconstruct the resulting shortest path sequence
         if (endNode.previous == null && startNode != endNode) {
-            return Collections.emptyList(); // No valid path found (trapped by obstacles)
+            // No valid path found (trapped by obstacles).
+            Log.warn("DijkstraParkAlgorithm", "no park route " + start + " -> " + end
+                    + ": visibility graph has no path, trapped by obstacles");
+            return Collections.emptyList();
         }
 
         List<Coordinate> coords = new ArrayList<>();

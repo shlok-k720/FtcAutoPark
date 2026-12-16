@@ -7,6 +7,7 @@ import com.rmsftc.autopark.follow.FollowResult;
 import com.rmsftc.autopark.follow.IntakeBallPath;
 import com.rmsftc.autopark.follow.TargetRoutePlanner;
 import com.rmsftc.autopark.leave.FieldPerimeter;
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.leave.algorithms.LeaveAlgorithm;
 import com.rmsftc.autopark.leave.algorithms.LeaveZoneAlgorithm;
 import com.rmsftc.autopark.sample.BiobuzzField;
@@ -210,6 +211,7 @@ public class AutoPark {
         PathResult result = algorithm.calculatePathToPark(robotConfig,
                 PoseConversions.toWaypoint(start), PoseConversions.toWaypoint(end), obstacles);
         if (result == null || result.getPath() == null || result.getPath().size() < 2) {
+            Log.warn("AutoPark", "no body-clear park route from " + start + " to " + end);
             throw new NoRouteException("No body-clear park route from " + start + " to " + end);
         }
         return result;
@@ -283,6 +285,8 @@ public class AutoPark {
         try {
             return zone.parkTarget(robotConfig, PoseConversions.toWaypoint(start), innerVal);
         } catch (IllegalStateException alreadyOverlapping) {
+            Log.warn("AutoPark", "no zone park target from " + start + ": "
+                    + alreadyOverlapping.getMessage());
             throw new NoRouteException(alreadyOverlapping.getMessage());
         }
     }
@@ -325,6 +329,8 @@ public class AutoPark {
         PathResult result = leaveAlgorithm.calculatePathToLeave(robotConfig,
                 PoseConversions.toWaypoint(start), fieldPerimeter);
         if (result == null || result.getPath() == null || result.getPath().size() < 2) {
+            Log.warn("AutoPark", "robot is already clear of the walls at " + start
+                    + "; nothing to leave");
             throw new NoRouteException(
                     "Robot is already clear of the walls at " + start + "; nothing to leave");
         }
@@ -411,6 +417,8 @@ public class AutoPark {
      */
     public Path intakePath(List<Pose> waypoints, IntakeBallPath.Tunables tunables) {
         if (waypoints == null || waypoints.size() < 2) {
+            Log.warn("AutoPark", "no intake route: got "
+                    + (waypoints == null ? 0 : waypoints.size()) + " pose(s)");
             throw new NoRouteException("No intake route: got "
                     + (waypoints == null ? 0 : waypoints.size()) + " pose(s)");
         }

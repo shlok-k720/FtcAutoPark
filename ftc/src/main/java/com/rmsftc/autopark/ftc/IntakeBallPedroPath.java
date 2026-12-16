@@ -1,6 +1,7 @@
 package com.rmsftc.autopark.ftc;
 
 import com.rmsftc.autopark.follow.IntakeBallPath;
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.util.Waypoint;
 
 import com.pedropathing.api.Paths;
@@ -124,7 +125,13 @@ public final class IntakeBallPedroPath {
             segments.add(new BezierCurve(start, control1, control2, end));
         }
 
-        if (segments.isEmpty()) return null;
+        if (segments.isEmpty()) {
+            // Every leg was degenerate (coincident poses): the caller
+            // gets null, so say why instead of failing silently later.
+            Log.warn("IntakeBallPedroPath", "no intake path: all " + (waypoints.size() - 1)
+                    + " leg(s) are degenerate (coincident poses)");
+            return null;
+        }
         return Paths.path(new CompoundCurve(segments)).tangent();
     }
 

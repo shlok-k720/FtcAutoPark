@@ -1,5 +1,6 @@
 package com.rmsftc.autopark.follow;
 
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.RobotConfig;
@@ -160,6 +161,8 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
             Coordinate raw = coord(target);
             double heading = bearing(previousRaw, raw);
             if (isTargetBlocked(raw, heading, polygons, halfWidth, halfHeight, clearance)) {
+                Log.warn("WeaverRoutePlanner", "target blocked by an obstacle, skipped: "
+                        + target);
                 unvisited.add(target);
             } else {
                 reachable.add(target);
@@ -225,6 +228,8 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
                 keypoints.remove(i);
                 keypointTargets.remove(i);
                 headings.remove(i);
+                Log.warn("WeaverRoutePlanner", "target across an un-routable barrier, "
+                        + "skipped: " + dropped);
                 visited.remove(dropped);
                 unvisited.add(dropped);
                 i--;
@@ -234,6 +239,8 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
         if (keypoints.size() == 1) {
             // Nothing to drive to: every target was blocked, already there,
             // or across an un-routable barrier.
+            Log.debug("WeaverRoutePlanner", "no route from " + start + ": visited "
+                    + visited.size() + "/" + targets.size() + " target(s), nothing to drive to");
             return new FollowResult(Collections.emptyList(), Collections.emptyList(),
                     visited, unvisited);
         }
@@ -292,6 +299,9 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
         for (Coordinate c : controlPoints) {
             controlPointWaypoints.add(new Waypoint(c.x, c.y, Double.NaN));
         }
+        Log.debug("WeaverRoutePlanner", "route from " + start + ": visited "
+                + visited.size() + "/" + targets.size() + " target(s), "
+                + path.size() + " waypoint(s)");
         return new FollowResult(path, controlPointWaypoints, visited, unvisited);
     }
 

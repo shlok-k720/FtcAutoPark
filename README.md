@@ -146,6 +146,36 @@ removed on Dec 5: `TargetRoutePlanner` sequences targets with park legs,
 `WeaverRoutePlanner` reimplements Weaver's ordering, capture points, and
 visibility-graph avoidance lean on JTS.
 
+## Logging
+
+The library logs through a hook, `com.rmsftc.autopark.logging.Log` (core), so
+neither module needs a logging dependency. Nothing is logged until you set a
+sink — wire it into FTCUtils' `Logger` once, e.g. in your OpMode's init:
+
+```java
+import com.rmsftc.autopark.logging.Log;
+import com.rmsftc.utils.logger.LogLevel;
+import com.rmsftc.utils.logger.Logger;
+
+// Levels preserved (Log.Level and LogLevel have the same names):
+Log.setSink((level, caption, message) ->
+        Logger.log(LogLevel.valueOf(level.name()), caption, message));
+
+// Or, dropping levels:
+Log.setSink(Logger::log);
+```
+
+What you get: a `WARN` whenever a planner gives up or drops something — no
+park route, with the reason (start/end inside an inflated obstacle, no
+reachable cell, search exhausted, trapped); a follow target skipped as
+unreachable, blocked, or across an un-routable barrier; a
+`NoRouteException` about to be thrown by the ftc module — and a `DEBUG`
+one-line summary of each successful plan (waypoint and visited counts).
+Nothing logs per search node or per detection, so the sink can stay attached
+during a match; raise FTCUtils' minimum level (`Logger.setMinimumLevel`) to
+silence the `DEBUG` summaries. `Log.clearSink()` turns logging back off. A
+sink that throws never breaks planning.
+
 ## What is ported from the 20373 codebase
 
 - `AStarParkAlgorithm` — `AStarPathfinder` (grid A*, octile heuristic, line-of-sight verified legs, string-pulling smoothing).

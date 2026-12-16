@@ -1,5 +1,6 @@
 package com.rmsftc.autopark.follow;
 
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.SimplePathResult;
@@ -279,20 +280,37 @@ public final class IntakeBallPath {
             Obstacle[] obstacles
     ) {
         if (robotPose == null || detections == null || mount == null || tunables == null) {
+            // Silently empty by contract, but a null argument is a caller
+            // bug, not a frame with no balls — say so.
+            Log.warn("IntakeBallPath", "generateIntakePath called with a null argument"
+                    + " (robotPose=" + (robotPose != null)
+                    + ", detections=" + (detections != null)
+                    + ", mount=" + (mount != null)
+                    + ", tunables=" + (tunables != null) + "); returning empty");
             return SimplePathResult.empty();
         }
         if (numBalls <= 0 || detections.isEmpty()) return SimplePathResult.empty();
 
         List<DetectionCandidate> candidates = buildCandidates(robotPose, detections, mount,
                 tunables, obstacles);
-        if (candidates.isEmpty()) return SimplePathResult.empty();
+        if (candidates.isEmpty()) {
+            Log.debug("IntakeBallPath", detections.size()
+                    + " detection(s), none usable after filtering");
+            return SimplePathResult.empty();
+        }
 
         List<DetectionCandidate> selected = selectBestSequence(
                 candidates, Math.min(numBalls, candidates.size()), tunables);
-        if (selected.isEmpty()) return SimplePathResult.empty();
+        if (selected.isEmpty()) {
+            Log.debug("IntakeBallPath", candidates.size()
+                    + " candidate(s), no usable sequence");
+            return SimplePathResult.empty();
+        }
 
         List<Waypoint> waypoints = buildWaypoints(robotPose, selected, tunables);
         if (waypoints.size() < 2) return SimplePathResult.empty();
+        Log.debug("IntakeBallPath", "intake route: " + detections.size() + " detection(s), "
+                + candidates.size() + " candidate(s), " + selected.size() + " ball(s) selected");
         return SimplePathResult.of(waypoints);
     }
 

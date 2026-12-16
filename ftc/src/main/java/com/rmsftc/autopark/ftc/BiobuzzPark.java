@@ -3,6 +3,7 @@ package com.rmsftc.autopark.ftc;
 import com.rmsftc.autopark.algorithms.AStarParkAlgorithm;
 import com.rmsftc.autopark.algorithms.ParkAlgorithm;
 import com.rmsftc.autopark.leave.algorithms.LeaveZoneAlgorithm;
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.RobotConfig;
@@ -36,6 +37,7 @@ public final class BiobuzzPark {
                 PoseConversions.toWaypoint(start), PoseConversions.toWaypoint(end),
                 BiobuzzField.obstacles());
         if (result.getPath().size() < 2) {
+            Log.warn("BiobuzzPark", "no body-clear park route from " + start + " to " + end);
             throw new NoRouteException("No body-clear park route from " + start + " to " + end);
         }
         return ParkPaths.toPedroPath(PoseConversions.toPedro(result.getPath()));
@@ -47,6 +49,8 @@ public final class BiobuzzPark {
                 .calculatePathToLeave(config, PoseConversions.toWaypoint(start),
                         BiobuzzField.perimeter());
         if (result.getPath().size() < 2) {
+            Log.warn("BiobuzzPark", "robot is already clear of the walls at " + start
+                    + "; nothing to leave");
             throw new NoRouteException(
                     "Robot is already clear of the walls at " + start + "; nothing to leave");
         }

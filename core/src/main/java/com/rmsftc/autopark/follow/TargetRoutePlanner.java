@@ -1,6 +1,7 @@
 package com.rmsftc.autopark.follow;
 
 import com.rmsftc.autopark.algorithms.AStarParkAlgorithm;
+import com.rmsftc.autopark.logging.Log;
 import com.rmsftc.autopark.algorithms.ParkAlgorithm;
 import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.Obstacle;
@@ -93,6 +94,7 @@ public final class TargetRoutePlanner implements FollowAlgorithm {
         List<Waypoint> visited = new ArrayList<>();
         List<Waypoint> unvisited = new ArrayList<>();
         if (targets.isEmpty()) {
+            Log.debug("TargetRoutePlanner", "follow called with no targets");
             return new FollowResult(route, visited, unvisited);
         }
 
@@ -111,6 +113,8 @@ public final class TargetRoutePlanner implements FollowAlgorithm {
                     current = next;
                     continue;
                 }
+                Log.warn("TargetRoutePlanner", "target unreachable, skipped: " + next
+                        + " (no leg from " + current + ")");
                 unvisited.add(next);
                 continue;
             }
@@ -129,6 +133,9 @@ public final class TargetRoutePlanner implements FollowAlgorithm {
         for (Waypoint waypoint : route) {
             clamped.add(FieldClamp.clamp(waypoint, BiobuzzField.FIELD_SIZE_INCHES, margin));
         }
+        Log.debug("TargetRoutePlanner", "route from " + start + ": visited "
+                + visited.size() + "/" + targets.size() + " target(s), "
+                + clamped.size() + " waypoint(s)");
         return new FollowResult(clamped, visited, unvisited);
     }
 
