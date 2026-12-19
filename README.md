@@ -9,7 +9,7 @@ FIRST Tech Challenge library for automated leaving and parking, built for the BI
 
 ## Coordinates
 
-Published to JitPack as `com.github.shlok-k720.FtcAutoPark:core:0.1.0` and `com.github.shlok-k720.FtcAutoPark:ftc:0.1.0` (group `com.github.shlok-k720.FtcAutoPark`, see `gradle.properties` — keep `VERSION_NAME` in step with the git tag).
+Published to JitPack as `com.github.shlok-k720.FtcAutoPark:core:v0.2.0` and `com.github.shlok-k720.FtcAutoPark:ftc:v0.2.0` (group `com.github.shlok-k720.FtcAutoPark`, see `gradle.properties` — keep `VERSION_NAME` in step with the git tag).
 
 ## Usage — core
 
@@ -188,8 +188,8 @@ sink that throws never breaks planning.
 - `TargetRoutePlanner` — known targets, sequenced with park legs: greedy nearest-neighbour ordering, each leg routed by a `ParkAlgorithm` (A* by default, Dijkstra on request), unreachable targets reported in `getUnvisitedTargets()`. Implements `FollowAlgorithm`; its Pedro converter is `FollowPedroPath` (delegates to `ParkPaths`).
 - `WeaverRoutePlanner` — known targets, one smooth Bézier curve: a slim reimplementation of Marrow's Weaver algorithm on JTS (MIT, Skeleton-Army/Marrow) — brute-force ordering to 7 targets, else greedy + 2-opt, intake capture points, visibility-graph avoidance around JTS-buffered obstacles, visited/unvisited results. Implements `FollowAlgorithm` (clearance / intake width are constructor arguments, no `Config`); its Pedro converter is `FollowPedroPath` (translates the cubic chain).
 
-The A* grid (24 cells per side, each 141.5 / 24 ≈ 5.90 in) and the Dijkstra lattice (18 / 70.75 / 123.5) are built for the real 141.5x141.5 field, so a park leg no longer plans outside the boundary. Threading a field size through `ParkAlgorithm` is still a future step, not in 0.1.0 — the size is a constant in each algorithm. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
+The A* grid (24 cells per side, each 141.5 / 24 ≈ 5.90 in) and the Dijkstra lattice (18 / 70.75 / 123.5) are built for the real 141.5x141.5 field, so a park leg no longer plans outside the boundary. Threading a field size through `ParkAlgorithm` is still a future step, not in v0.2.0 — the size is a constant in each algorithm. The library does not build your `Follower` — that needs your robot's localizer, drivetrain, and algorithm.
 
 ## Building
 
-Gradle 8.9, AGP 8.7.0, Kotlin 2.1.20, Java 8 — the same proven versions as FTCUtils and BehaviorArchitectures. `./gradlew :core:test :ftc:testDebugUnitTest` runs the unit tests (JUnit 5, no robot needed). Tag `v0.1.0` to publish it on JitPack.
+Gradle 8.9, AGP 8.7.0, Kotlin 2.1.20, Java 8 — the same proven versions as FTCUtils and BehaviorArchitectures. `./gradlew :core:test :ftc:testDebugUnitTest` runs the unit tests (JUnit 5, no robot needed). Tag `v0.2.0` to publish it on JitPack.
