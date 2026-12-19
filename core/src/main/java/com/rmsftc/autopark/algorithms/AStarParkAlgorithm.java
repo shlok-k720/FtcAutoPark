@@ -1,6 +1,7 @@
 package com.rmsftc.autopark.algorithms;
 
-import com.rmsftc.autopark.logging.Log;
+import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.RobotConfig;
@@ -88,7 +89,7 @@ public final class AStarParkAlgorithm implements ParkAlgorithm {
         Geometry forbiddenSpace = PathfinderSupport.forbiddenSpace(obstacles, config, clearanceIn);
         List<Waypoint> path = findPath(start, end, forbiddenSpace);
         if (!path.isEmpty()) {
-            Log.debug("AStarParkAlgorithm", "park route " + start + " -> " + end
+            Logger.debug(LogType.AUTOPARK, "AStarParkAlgorithm", "park route " + start + " -> " + end
                     + ": " + path.size() + " waypoint(s)");
         }
         return SimplePathResult.of(path);
@@ -112,7 +113,7 @@ public final class AStarParkAlgorithm implements ParkAlgorithm {
             boolean endBlocked = forbiddenSpace.contains(
                     PathfinderSupport.FACTORY.createPoint(endCoord));
             if (startBlocked || endBlocked) {
-                Log.warn("AStarParkAlgorithm", "no park route " + start + " -> " + end
+                Logger.warn(LogType.AUTOPARK, "AStarParkAlgorithm", "no park route " + start + " -> " + end
                         + ": " + (startBlocked ? "start" : "end")
                         + " is inside an inflated obstacle");
                 return Collections.emptyList();
@@ -126,7 +127,7 @@ public final class AStarParkAlgorithm implements ParkAlgorithm {
         int[] goalCell = nearestReachableCell(endCoord, snapCell(end.x), snapCell(end.y),
                 blocked, forbiddenSpace);
         if (startCell == null || goalCell == null) {
-            Log.warn("AStarParkAlgorithm", "no park route " + start + " -> " + end
+            Logger.warn(LogType.AUTOPARK, "AStarParkAlgorithm", "no park route " + start + " -> " + end
                     + ": no reachable grid cell near the "
                     + (startCell == null ? "start" : "end"));
             return Collections.emptyList();
@@ -154,7 +155,7 @@ public final class AStarParkAlgorithm implements ParkAlgorithm {
             Coordinate detour = nearestDetourCell(startCoord, endCoord, startCol, startRow,
                     blocked, forbiddenSpace);
             if (detour == null) {
-                Log.warn("AStarParkAlgorithm", "no park route " + start + " -> " + end
+                Logger.warn(LogType.AUTOPARK, "AStarParkAlgorithm", "no park route " + start + " -> " + end
                         + ": same grid cell, direct line blocked, no detour cell");
                 return Collections.emptyList();
             }
@@ -168,7 +169,7 @@ public final class AStarParkAlgorithm implements ParkAlgorithm {
 
         List<Coordinate> cellPath = search(startCol, startRow, goalCol, goalRow, blocked, forbiddenSpace);
         if (cellPath.isEmpty()) {
-            Log.warn("AStarParkAlgorithm", "no park route " + start + " -> " + end
+            Logger.warn(LogType.AUTOPARK, "AStarParkAlgorithm", "no park route " + start + " -> " + end
                     + ": grid search exhausted, goal unreachable");
             return Collections.emptyList();
         }

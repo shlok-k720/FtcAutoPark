@@ -1,7 +1,8 @@
 package com.rmsftc.autopark.leave.algorithms;
 
 import com.rmsftc.autopark.leave.FieldPerimeter;
-import com.rmsftc.autopark.logging.Log;
+import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.autopark.util.PathResult;
 import com.rmsftc.autopark.util.RobotConfig;
 import com.rmsftc.autopark.util.SimplePathResult;
@@ -42,9 +43,9 @@ public final class LeaveZoneAlgorithm implements LeaveAlgorithm {
         path.add(start);
         if (target.x != start.x || target.y != start.y) {
             path.add(target);
-            Log.debug("LeaveZoneAlgorithm", "leave route " + start + " -> " + target);
+            Logger.debug(LogType.AUTOPARK, "LeaveZoneAlgorithm", "leave route " + start + " -> " + target);
         } else {
-            Log.debug("LeaveZoneAlgorithm", "already clear of the walls at " + start
+            Logger.debug(LogType.AUTOPARK, "LeaveZoneAlgorithm", "already clear of the walls at " + start
                     + "; nothing to leave");
         }
         return SimplePathResult.of(path);

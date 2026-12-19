@@ -25,6 +25,15 @@ dependencies {
 
     api(kotlin("stdlib"))
 
+    // Direct FTCUtils Logger use (no autopark Log wrapper): the
+    // lightweight :logger module only, not all of FTCUtils core. api
+    // because logging.LogType implements FTCUtils' LogType in this
+    // module's public API, and consumers call Logger.enableType on it.
+    // Same pattern as BehaviorArchitectures' pure modules. Tradeoff:
+    // core is no longer dependency-free for logging — it gains this
+    // one small pure-JVM module so planners log to the plain Logger.
+    api(libs.ftcutils.logger)
+
     testImplementation(libs.junit)
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.junit.platform.suite)

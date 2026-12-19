@@ -148,33 +148,42 @@ visibility-graph avoidance lean on JTS.
 
 ## Logging
 
-The library logs through a hook, `com.rmsftc.autopark.logging.Log` (core), so
-neither module needs a logging dependency. Nothing is logged until you set a
-sink — wire it into FTCUtils' `Logger` once, e.g. in your OpMode's init:
+The planners log straight to FTCUtils' `Logger` under this library's
+typed label, `com.rmsftc.autopark.logging.LogType.AUTOPARK` — there is
+no autopark `Log` wrapper to wire up (the same pattern
+BehaviorArchitectures' modules use). Both modules depend on FTCUtils'
+lightweight `:logger` module (`com.github.shlok-k720.FTCUtils:logger`),
+which you get transitively; nothing else to add.
+
+Quiet by default: `WARN`/`ERROR` always pass, so a no-route warning
+shows up in whatever Logger sink you already have attached (telemetry,
+file, logcat) with zero setup. The `DEBUG` one-line plan summaries
+stay off until you opt in, e.g. in your OpMode's init:
 
 ```java
-import com.rmsftc.autopark.logging.Log;
-import com.rmsftc.utils.logger.LogLevel;
+import com.rmsftc.autopark.logging.LogType;
 import com.rmsftc.utils.logger.Logger;
 
-// Levels preserved (Log.Level and LogLevel have the same names):
-Log.setSink((level, caption, message) ->
-        Logger.log(LogLevel.valueOf(level.name()), caption, message));
-
-// Or, dropping levels:
-Log.setSink(Logger::log);
+Logger.enableType(LogType.AUTOPARK); // DEBUG plan summaries too
 ```
 
-What you get: a `WARN` whenever a planner gives up or drops something — no
-park route, with the reason (start/end inside an inflated obstacle, no
-reachable cell, search exhausted, trapped); a follow target skipped as
-unreachable, blocked, or across an un-routable barrier; a
-`NoRouteException` about to be thrown by the ftc module — and a `DEBUG`
-one-line summary of each successful plan (waypoint and visited counts).
-Nothing logs per search node or per detection, so the sink can stay attached
-during a match; raise FTCUtils' minimum level (`Logger.setMinimumLevel`) to
-silence the `DEBUG` summaries. `Log.clearSink()` turns logging back off. A
-sink that throws never breaks planning.
+```kotlin
+import com.rmsftc.autopark.logging.LogType
+import com.rmsftc.utils.logger.Logger
+
+Logger.enableType(LogType.AUTOPARK)
+```
+
+What you get: a `WARN` whenever a planner gives up or drops something
+— no park route, with the reason (start/end inside an inflated
+obstacle, no reachable cell, search exhausted, trapped); a follow
+target skipped as unreachable, blocked, or across an un-routable
+barrier; a `NoRouteException` about to be thrown by the ftc module —
+and a `DEBUG` one-line summary of each successful plan (waypoint and
+visited counts). Nothing logs per search node or per detection, so it
+can stay on during a match. Silence the summaries again with
+`Logger.disableType(LogType.AUTOPARK)`, or keep warnings only with
+`Logger.setMinimumLevel(LogType.AUTOPARK, LogLevel.WARN)`.
 
 ## What is ported from the 20373 codebase
 

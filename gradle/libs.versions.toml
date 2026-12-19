@@ -12,6 +12,7 @@ junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 appcompat = "1.8.0"
 material = "1.10.0"
+ftcutils = "v0.2.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -28,6 +29,8 @@ androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "j
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+
+ftcutils-logger = { group = "com.github.shlok-k720.FTCUtils", name = "logger", version.ref = "ftcutils" }
 
 [bundles]
 ftc = ["ftc-ftccommon", "ftc-hardware", "ftc-robotcore"]

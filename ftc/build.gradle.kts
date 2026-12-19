@@ -56,6 +56,11 @@ dependencies {
     api(kotlin("stdlib"))
     api(libs.pedropathing.core)
 
+    // Direct FTCUtils Logger use in the ftc converters, same as core.
+    // (Also visible transitively through core's api dependency; stated
+    // here because this module's own code imports Logger.)
+    api(libs.ftcutils.logger)
+
     // Provided by the host robot app at runtime. Compile against the same
     // version the consuming Quickstart uses; never use implementation here.
     // (This module's own code does not reference FTC SDK types; the
