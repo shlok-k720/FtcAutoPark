@@ -27,11 +27,15 @@ dependencies {
 
     // Direct FTCUtils Logger use (no autopark Log wrapper): the
     // lightweight :logger module only, not all of FTCUtils core. api
-    // because logging.LogType implements FTCUtils' LogType in this
-    // module's public API, and consumers call Logger.enableType on it.
-    // Same pattern as BehaviorArchitectures' pure modules. Tradeoff:
-    // core is no longer dependency-free for logging — it gains this
-    // one small pure-JVM module so planners log to the plain Logger.
+    // (not implementation) is required, not a preference:
+    // logging.AutoParkLogType implements FTCUtils' LogType in this
+    // module's public API and consumers pass it to
+    // Logger.enableType(...), so the supertype must be on consumers'
+    // compile classpath; hiding it behind implementation would break
+    // that call site. Same pattern as BehaviorArchitectures' pure
+    // modules. Tradeoff: core is no longer dependency-free for
+    // logging — it gains this one small pure-JVM module so planners
+    // log to the plain Logger.
     api(libs.ftcutils.logger)
 
     testImplementation(libs.junit)

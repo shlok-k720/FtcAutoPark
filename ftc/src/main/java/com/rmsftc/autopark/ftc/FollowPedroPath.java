@@ -7,7 +7,7 @@ import com.pedropathing.paths.CompoundPath;
 import com.pedropathing.paths.Path;
 import com.pedropathing.paths.curves.bezier.BezierCurve;
 import com.rmsftc.autopark.follow.FollowResult;
-import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.autopark.logging.AutoParkLogType;
 import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.autopark.util.Waypoint;
 
@@ -68,7 +68,7 @@ public final class FollowPedroPath {
             return toBezierPath(controlPoints);
         }
         if (result.getPath().size() < 2) {
-            Logger.warn(LogType.AUTOPARK, "FollowPedroPath", "no route to follow: the route has "
+            Logger.warn(AutoParkLogType.AUTOPARK, "FollowPedroPath", "no route to follow: the route has "
                     + result.getPath().size() + " waypoint(s), "
                     + result.getUnvisitedTargets().size() + " unvisited target(s)");
             throw new NoRouteException(
@@ -79,7 +79,7 @@ public final class FollowPedroPath {
 
     private static Path toBezierPath(List<Waypoint> controlPoints) {
         if (controlPoints.size() < 4 || (controlPoints.size() - 1) % 3 != 0) {
-            Logger.error(LogType.AUTOPARK, "FollowPedroPath", "control points are not a cubic chain: "
+            Logger.error(AutoParkLogType.AUTOPARK, "FollowPedroPath", "control points are not a cubic chain: "
                     + controlPoints.size() + " point(s)");
             throw new NoRouteException(
                     "No route to follow: control points are not a cubic chain");

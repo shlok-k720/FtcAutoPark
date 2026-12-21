@@ -149,29 +149,36 @@ visibility-graph avoidance lean on JTS.
 ## Logging
 
 The planners log straight to FTCUtils' `Logger` under this library's
-typed label, `com.rmsftc.autopark.logging.LogType.AUTOPARK` — there is
+typed label, `com.rmsftc.autopark.logging.AutoParkLogType.AUTOPARK` — there is
 no autopark `Log` wrapper to wire up (the same pattern
-BehaviorArchitectures' modules use). Both modules depend on FTCUtils'
-lightweight `:logger` module (`com.github.shlok-k720.FTCUtils:logger`),
-which you get transitively; nothing else to add.
+BehaviorArchitectures' modules use). Core depends on FTCUtils'
+lightweight `:logger` module (`com.github.shlok-k720.FTCUtils:logger`)
+as an `api` dependency — `AutoParkLogType` implements FTCUtils'
+`LogType` in core's public API and you pass it to
+`Logger.enableType(...)`, so consumers need that type on their
+compile classpath; the ftc module gets it through core. You receive
+it transitively either way; nothing else to add.
 
-Quiet by default: `WARN`/`ERROR` always pass, so a no-route warning
-shows up in whatever Logger sink you already have attached (telemetry,
-file, logcat) with zero setup. The `DEBUG` one-line plan summaries
-stay off until you opt in, e.g. in your OpMode's init:
+Quiet by default: `WARN`/`ERROR` bypass the type filter, so a
+no-route warning shows up in whatever Logger sink you already have
+attached (telemetry, file, logcat) with zero setup — even if you
+never enable the type, and even after `disableType(...)` below. That
+bypass is only the type filter: a global or per-type minimum level
+above `WARN` (e.g. `LogLevel.ERROR`) still drops warnings. The
+`DEBUG` one-line plan summaries stay off until you opt in, e.g. in your OpMode's init:
 
 ```java
-import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.autopark.logging.AutoParkLogType;
 import com.rmsftc.utils.logger.Logger;
 
-Logger.enableType(LogType.AUTOPARK); // DEBUG plan summaries too
+Logger.enableType(AutoParkLogType.AUTOPARK); // DEBUG plan summaries too
 ```
 
 ```kotlin
-import com.rmsftc.autopark.logging.LogType
+import com.rmsftc.autopark.logging.AutoParkLogType
 import com.rmsftc.utils.logger.Logger
 
-Logger.enableType(LogType.AUTOPARK)
+Logger.enableType(AutoParkLogType.AUTOPARK)
 ```
 
 What you get: a `WARN` whenever a planner gives up or drops something
@@ -182,8 +189,9 @@ barrier; a `NoRouteException` about to be thrown by the ftc module —
 and a `DEBUG` one-line summary of each successful plan (waypoint and
 visited counts). Nothing logs per search node or per detection, so it
 can stay on during a match. Silence the summaries again with
-`Logger.disableType(LogType.AUTOPARK)`, or keep warnings only with
-`Logger.setMinimumLevel(LogType.AUTOPARK, LogLevel.WARN)`.
+`Logger.disableType(AutoParkLogType.AUTOPARK)` (warnings still pass —
+see the bypass note above), or keep warnings only with
+`Logger.setMinimumLevel(AutoParkLogType.AUTOPARK, LogLevel.WARN)`.
 
 ## What is ported from the 20373 codebase
 

@@ -57,9 +57,11 @@ dependencies {
     api(libs.pedropathing.core)
 
     // Direct FTCUtils Logger use in the ftc converters, same as core.
-    // (Also visible transitively through core's api dependency; stated
-    // here because this module's own code imports Logger.)
-    api(libs.ftcutils.logger)
+    // implementation, not api: consumers already receive :logger
+    // transitively through core's api dependency (api(project(":core"))
+    // above re-exports it), so an api declaration here would only
+    // duplicate it in this module's published metadata.
+    implementation(libs.ftcutils.logger)
 
     // Provided by the host robot app at runtime. Compile against the same
     // version the consuming Quickstart uses; never use implementation here.

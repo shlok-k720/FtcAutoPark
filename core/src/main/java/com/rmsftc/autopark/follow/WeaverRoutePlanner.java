@@ -1,6 +1,6 @@
 package com.rmsftc.autopark.follow;
 
-import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.autopark.logging.AutoParkLogType;
 import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.autopark.sample.BiobuzzField;
 import com.rmsftc.autopark.util.Obstacle;
@@ -162,7 +162,7 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
             Coordinate raw = coord(target);
             double heading = bearing(previousRaw, raw);
             if (isTargetBlocked(raw, heading, polygons, halfWidth, halfHeight, clearance)) {
-                Logger.warn(LogType.AUTOPARK, "WeaverRoutePlanner", "target blocked by an obstacle, skipped: "
+                Logger.warn(AutoParkLogType.AUTOPARK, "WeaverRoutePlanner", "target blocked by an obstacle, skipped: "
                         + target);
                 unvisited.add(target);
             } else {
@@ -229,7 +229,7 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
                 keypoints.remove(i);
                 keypointTargets.remove(i);
                 headings.remove(i);
-                Logger.warn(LogType.AUTOPARK, "WeaverRoutePlanner", "target across an un-routable barrier, "
+                Logger.warn(AutoParkLogType.AUTOPARK, "WeaverRoutePlanner", "target across an un-routable barrier, "
                         + "skipped: " + dropped);
                 visited.remove(dropped);
                 unvisited.add(dropped);
@@ -240,7 +240,7 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
         if (keypoints.size() == 1) {
             // Nothing to drive to: every target was blocked, already there,
             // or across an un-routable barrier.
-            Logger.debug(LogType.AUTOPARK, "WeaverRoutePlanner", "no route from " + start + ": visited "
+            Logger.debug(AutoParkLogType.AUTOPARK, "WeaverRoutePlanner", "no route from " + start + ": visited "
                     + visited.size() + "/" + targets.size() + " target(s), nothing to drive to");
             return new FollowResult(Collections.emptyList(), Collections.emptyList(),
                     visited, unvisited);
@@ -300,7 +300,7 @@ public final class WeaverRoutePlanner implements FollowAlgorithm {
         for (Coordinate c : controlPoints) {
             controlPointWaypoints.add(new Waypoint(c.x, c.y, Double.NaN));
         }
-        Logger.debug(LogType.AUTOPARK, "WeaverRoutePlanner", "route from " + start + ": visited "
+        Logger.debug(AutoParkLogType.AUTOPARK, "WeaverRoutePlanner", "route from " + start + ": visited "
                 + visited.size() + "/" + targets.size() + " target(s), "
                 + path.size() + " waypoint(s)");
         return new FollowResult(path, controlPointWaypoints, visited, unvisited);

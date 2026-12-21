@@ -1,6 +1,6 @@
 package com.rmsftc.autopark.algorithms;
 
-import com.rmsftc.autopark.logging.LogType;
+import com.rmsftc.autopark.logging.AutoParkLogType;
 import com.rmsftc.utils.logger.Logger;
 import com.rmsftc.autopark.util.Obstacle;
 import com.rmsftc.autopark.util.PathResult;
@@ -74,7 +74,7 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
         Geometry forbiddenSpace = PathfinderSupport.forbiddenSpace(obstacles, config, clearanceIn);
         List<Waypoint> path = findPath(start, end, forbiddenSpace);
         if (!path.isEmpty()) {
-            Logger.debug(LogType.AUTOPARK, "DijkstraParkAlgorithm", "park route " + start + " -> " + end
+            Logger.debug(AutoParkLogType.AUTOPARK, "DijkstraParkAlgorithm", "park route " + start + " -> " + end
                     + ": " + path.size() + " waypoint(s)");
         }
         return SimplePathResult.of(path);
@@ -126,7 +126,7 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
             boolean endBlocked = forbiddenSpace.contains(
                     forbiddenSpace.getFactory().createPoint(endCoord));
             if (startBlocked || endBlocked) {
-                Logger.warn(LogType.AUTOPARK, "DijkstraParkAlgorithm", "no park route " + start + " -> " + end
+                Logger.warn(AutoParkLogType.AUTOPARK, "DijkstraParkAlgorithm", "no park route " + start + " -> " + end
                         + ": " + (startBlocked ? "start" : "end")
                         + " is inside an inflated obstacle");
                 return Collections.emptyList();
@@ -211,7 +211,7 @@ public final class DijkstraParkAlgorithm implements ParkAlgorithm {
         // 4. Reconstruct the resulting shortest path sequence
         if (endNode.previous == null && startNode != endNode) {
             // No valid path found (trapped by obstacles).
-            Logger.warn(LogType.AUTOPARK, "DijkstraParkAlgorithm", "no park route " + start + " -> " + end
+            Logger.warn(AutoParkLogType.AUTOPARK, "DijkstraParkAlgorithm", "no park route " + start + " -> " + end
                     + ": visibility graph has no path, trapped by obstacles");
             return Collections.emptyList();
         }
