@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1] — 2026-12-21
+
+- FTCUtils `:logger` pin bumped `v0.3.0` -> `v0.3.1`
+  (JitPack-verified). No API changes.
+
 ## [0.3.0] — 2026-12-21
 
 - FTCUtils `:logger` pin bumped `v0.2.1` -> `v0.3.0`
