@@ -9,7 +9,7 @@ FIRST Tech Challenge library for automated leaving and parking, built for the BI
 
 ## Coordinates
 
-Published to JitPack as `com.github.shlok-k720.FtcAutoPark:core:v0.2.0` and `com.github.shlok-k720.FtcAutoPark:ftc:v0.2.0` (group `com.github.shlok-k720.FtcAutoPark`, see `gradle.properties` — keep `VERSION_NAME` in step with the git tag).
+Published to JitPack as `com.github.shlok-k720.FtcAutoPark:core:v0.3.0` and `com.github.shlok-k720.FtcAutoPark:ftc:v0.3.0` (group `com.github.shlok-k720.FtcAutoPark`, see `gradle.properties` — keep `VERSION_NAME` in step with the git tag).
 
 ## Usage — core
 
@@ -209,4 +209,4 @@ The A* grid (24 cells per side, each 141.5 / 24 ≈ 5.90 in) and the Dijkstra la
 
 ## Building
 
-Gradle 8.9, AGP 8.7.0, Kotlin 2.1.20, Java 8 — the same proven versions as FTCUtils and BehaviorArchitectures. `./gradlew :core:test :ftc:testDebugUnitTest` runs the unit tests (JUnit 5, no robot needed). Tag `v0.2.0` to publish it on JitPack.
+Gradle 8.9, AGP 8.7.0, Kotlin 2.1.20, Java 8 — the same proven versions as FTCUtils and BehaviorArchitectures. `./gradlew :core:test :ftc:testDebugUnitTest` runs the unit tests (JUnit 5, no robot needed). Tag `v0.3.0` to publish it on JitPack.

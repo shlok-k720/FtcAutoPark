@@ -1,9 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] — 2026-12-21
 
 - FTCUtils `:logger` pin bumped `v0.2.1` -> `v0.3.0`
-  (JitPack-verified). No FtcAutoPark release for this bump alone.
+  (JitPack-verified).
 
 - Logging: `com.rmsftc.autopark.logging.Log` is deleted — the planners now log directly to FTCUtils' plain `Logger` under the new typed label `com.rmsftc.autopark.logging.AutoParkLogType.AUTOPARK`, like BehaviorArchitectures' modules (Shlok: "can you make it like BA, using the plain Logger?"). Named `AutoParkLogType`, not `LogType`, so it never collides with the FTCUtils `LogType` interface it implements — both import by simple name, no fully-qualified names anywhere. Core depends on FTCUtils' lightweight `:logger` module v0.2.1 as `api` (required: `AutoParkLogType` implements FTCUtils' `LogType` in core's public API and consumers pass it to `Logger.enableType(...)`, so the supertype must be on their compile classpath — `implementation` would break that call site); the ftc module declares it `implementation` only, since consumers already receive it through core. That is the tradeoff — core is no longer logging-dependency-free, in exchange for no sink wiring: WARN/ERROR bypass the type filter (they pass with zero setup, and even after `Logger.disableType(AutoParkLogType.AUTOPARK)`, in whatever Logger sink is attached; a global/per-type minimum level above WARN still drops them), DEBUG plan summaries are quiet until `Logger.enableType(AutoParkLogType.AUTOPARK)`. Breaking change (pre-1.0): `Log.setSink` / `wireLogging` / `setMinLevel` / `clearSink` are gone; use `Logger.enableType` / `disableType` / `setMinimumLevel(AutoParkLogType.AUTOPARK, …)` instead. Same events, levels, captions, and messages as 0.2.0. Tests: `LogTest`/`LogWiringTest` replaced by core `LoggingTest` (WARN passes unenabled and after `disableType`, DEBUG quiet until enabled, per-type minimum level silences summaries and, above WARN, warnings).
 
